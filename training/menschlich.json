@@ -1,0 +1,21 @@
+{
+ "init_from": "runs/t0/training/net_28670.pt",
+ "catch_bonus": 1.0,
+ "lr": 0.0002,
+ "lr_final": 0.00007,
+ "ent_coef": 0.0016,
+ "ent_coef_final": 0.0016,
+ "gamma_round": 1.0,
+ "gae_lambda": 0.95,
+ "epochs": 2,
+ "minibatch": 8192,
+ "rollout_steps": 64,
+ "clip": 0.1,
+ "p_self": 0.5,
+ "p_pool": 0.35,
+ "p_calc_table": 0.3,
+ "calc_table_same": 0.9,
+ "pool_perturbed": 0.7,
+ "perturb_sigma": 0.1,
+ "hidden": [256, 256]
+}

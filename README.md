@@ -75,6 +75,12 @@ everything else keeps working. A game needs at least one human, and a table at w
 at once. There is no background process: a bot moves inside the next request of a person who has the table open,
 after a short thinking time.
 
+Bots play differently from people – they challenge more rarely but more accurately – so the seat next to a bot is
+not the same as the seat next to a person. The playing order is therefore drawn so that the smaller group (bots
+or humans) never sits next to each other: with at least as many bots as humans every human plays between two bots.
+With fewer bots than humans the table remembers who played directly before a bot and gives that seat to those who
+had it least often.
+
 The network is trained locally, without any human games, with the code in `training/` (see `training/README.md`;
 not part of the release packages). Replacing the network means replacing the weight file.
 

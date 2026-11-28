@@ -16,6 +16,10 @@ DEFAULTS = {
     "n_probs": [1, 4, 2, 2, 1, 1, 1],
     # Lernsignal: -1 je verlorener Runde, zusätzlich -game_penalty für den Spielverlust
     "game_penalty": 2.0,
+    # Belohnung für gewonnenes Anzweifeln (0 = aus). Über 0 zweifelt das Netz öfter an – auch dort, wo es sich
+    # nach Verlusten nicht ganz lohnt. Das kostet Stärke gegen starke Gegner, verkleinert aber den Vorteil, den
+    # der Platz vor einem Bot bringt (messen mit evaluate.py seats). Erprobt: 1.
+    "catch_bonus": 0.0,
     "gamma_round": 0.97,        # Abzinsung über eine Rundengrenze
     "gae_lambda": 0.95,
     # Gegner-Pool je Platz: lernendes Netz, Netz aus dem Pool (ältere Stände, leicht veränderte Gewichte), Rechner-Bot

@@ -150,7 +150,8 @@ class Arena:
     def _gae(self, val, lrn, actor, ended, over, loser):
         """Vorteile je (Spiel, Slot) rückwärts über den Rollout.
 
-        Belohnung: -1 für die Person, die eine Runde verliert, zusätzlich -game_penalty beim Spielverlust.
+        Belohnung: -1 für die Person, die eine Runde verliert, zusätzlich -game_penalty beim Spielverlust;
+        mit catch_bonus außerdem +catch_bonus für die Person, die zu Recht angezweifelt hat.
         Innerhalb einer Runde wird nicht abgezinst, über eine Rundengrenze mit gamma_round.
         Züge ohne Fortsetzung im Rollout (valid = False) dienen nur als Stütze und werden nicht gelernt.
         """
@@ -158,6 +159,7 @@ class Arena:
         T, B = val.shape
         g = np.arange(B)
         gr, lam, pen = cfg["gamma_round"], cfg["gae_lambda"], cfg["game_penalty"]
+        bonus = cfg.get("catch_bonus", 0.0)        # .get: Zwischenstände von vor diesem Schalter
         acc = np.zeros((B, 8), np.float32)
         disc = np.ones((B, 8), np.float32)
         nv = np.zeros((B, 8), np.float32)
@@ -176,6 +178,8 @@ class Arena:
                 has[o] = True
                 acc[e, loser[t][e]] -= 1.0
                 acc[o, loser[t][o]] -= pen
+                w = e[loser[t][e] != actor[t][e]]       # am Zug war, wer angezweifelt hat; verloren hat die andere Person
+                acc[w, actor[t][w]] += bonus
             r = g[lrn[t]]
             s = actor[t][r]
             v = val[t][r]

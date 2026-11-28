@@ -7,6 +7,8 @@
   python evaluate.py bots                                            Rechner-Bots untereinander
   python evaluate.py report NETZ [--out bericht.json]                alles zusammen als Bericht
   python evaluate.py league NETZ1 NETZ2 … [--anchor NETZ]            mehrere Netze: alle Stile und jedes gegen jedes
+  python evaluate.py seats NETZ [NETZ2 …] [--style wild]             gemischte Tische: Macht der Platz vor dem Bot
+                                                                     einen Unterschied? (Rechner-Bots als „Menschen“)
 
 NETZ ist eine Datei net_xxxxx.pt, wahlweise mit „@ema“ (gemittelte Gewichte) und/oder „@T0.8“ (Temperatur
 beim Spielen), z. B. runs/lauf/net_01500.pt@ema.
@@ -26,7 +28,7 @@ from tz.config import DEFAULTS
 
 def cmd_calc(args):
     net = ev.load_spec(args.net)
-    styles = bots.STYLE_NAMES if args.style == "alle" else [args.style]
+    styles = bots.STYLE_NAMES if args.style == "alle" else [args.style or "standard"]
     out = {}
     for style in styles:
         res = ev.vs_calc(net, net.cfg, rounds=args.rounds, seed=args.seed, style=style, ns=range(2, 9))
@@ -101,21 +103,40 @@ def cmd_league(args):
     return res
 
 
+SEAT_TABLES = [(4, 1), (6, 1), (5, 2)]       # (Personen, davon Bots): mindestens zwei „Menschen“ nebeneinander
+
+
+def cmd_seats(args):
+    style = args.style          # ohne --style: jeder „Mensch“ ein anderer Stil
+    out = {}
+    for spec in [args.net, *args.other]:
+        net = ev.load_spec(spec)
+        rows = [ev.seats(net, net.cfg, n, b, rounds=args.rounds, seed=args.seed, style=style) for n, b in SEAT_TABLES]
+        print(f"\n{spec}: „Menschen“ = Rechner-Bots " + (f"im Stil „{style}“" if style else "in gemischten Stilen"))
+        print("  Personen  Bots   Bot    Mensch vor Bot   Mensch vor Mensch   Lücke (±95 %)    Bot zweifelt (trifft)   Menschen untereinander")
+        for r in rows:
+            print(f"  {r['n']:5d}   {r['bots']:5d}   {r['bot']:.3f}      {r['before_bot']:.3f}            {r['before_human']:.3f}         "
+                  f"{r['gap']:+.3f} ± {r['ci']:.3f}     {r['doubt']:6.1%} ({r['hit']:.0%})          {r['human_doubt']:6.1%} ({r['human_hit']:.0%})")
+        out[spec] = rows
+    print("\n  Verhältnisse wie überall (1 = fair). Lücke = „Mensch vor Mensch“ − „Mensch vor Bot“; 0 heißt, der Platz ist egal.")
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["calc", "duel", "counters", "stats", "bots", "report", "league"])
+    ap.add_argument("cmd", choices=["calc", "duel", "counters", "stats", "bots", "report", "league", "seats"])
     ap.add_argument("net", nargs="?")
     ap.add_argument("other", nargs="*")
     ap.add_argument("--anchor", action="append", default=[], help="league: Netz, gegen das alle antreten, ohne selbst gewertet zu werden")
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) // 2), help="league: Prozesse")
-    ap.add_argument("--style", default="standard")
+    ap.add_argument("--style", help="calc: Stil der Rechner-Bots (Vorgabe standard); seats: alle „Menschen“ in diesem Stil")
     ap.add_argument("--rounds", type=int, default=60000)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--out", help="Ergebnis zusätzlich als JSON speichern")
     args = ap.parse_args()
     if args.cmd != "bots" and not args.net:
         ap.error("NETZ fehlt")
-    if args.cmd != "league":
+    if args.cmd not in ("league", "seats"):
         args.other = args.other[0] if args.other else None
     torch.set_num_threads(2)
     res = globals()[f"cmd_{args.cmd}"](args)

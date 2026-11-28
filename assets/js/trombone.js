@@ -124,7 +124,9 @@
             “three 8s and two 2s” beats “three 7s and two aces”.</p>
             <p><b>Bots:</b> if this site offers them, bots (“TromboneZero”, T0 for short) can be added before the start or, if all human players agree, during a game. You recognise them
             by the “Bot” badge, which only the server assigns – never by their name. They see only their own cards and are computed
-            on this server while a player has the table open; no data leaves the server. Bots bid and challenge, but never vote.</p>`
+            on this server while a player has the table open; no data leaves the server. Bots bid and challenge, but never vote.
+            With bots at the table the playing order is drawn so that the seat matters as little as possible: the smaller group (bots or humans)
+            never sits next to each other, and with fewer bots than humans it changes from game to game who plays directly before a bot.</p>`
             : `
             <p><b>Karten:</b> Bei 2 Personen 32 Blatt (7 bis Ass) + 1 Joker, ab 4 Personen 52 Blatt + 2 Joker, bei 3 Personen wird vor dem Start gewählt.
             Joker sind beliebig und zählen als jeder Rang. Ein Sechsling kann nur mit 52 Blatt + 2 Jokern geboten werden.</p>
@@ -141,7 +143,9 @@
             „3 8er und 2 2er“ schlägt „3 7er und 2 Asse“.</p>
             <p><b>Bots:</b> Wenn diese Seite sie anbietet, können Bots („TromboneZero“, kurz T0) dazugesetzt werden – vor dem Start oder, wenn alle mitspielenden Menschen zustimmen, im laufenden Spiel. Man erkennt sie
             am Abzeichen „Bot“, das nur der Server vergibt – nie am Namen. Sie sehen nur ihre eigenen Karten und werden auf diesem Server
-            berechnet, solange jemand den Tisch geöffnet hat; dabei verlassen keine Daten den Server. Bots bieten und zweifeln an, stimmen aber nie ab.</p>`,
+            berechnet, solange jemand den Tisch geöffnet hat; dabei verlassen keine Daten den Server. Bots bieten und zweifeln an, stimmen aber nie ab.
+            Mit Bots am Tisch wird die Reihenfolge so ausgelost, dass der Platz möglichst wenig ausmacht: Die kleinere Gruppe (Bots oder Menschen)
+            sitzt nie nebeneinander, und bei weniger Bots als Menschen wechselt von Spiel zu Spiel, wer direkt vor einem Bot an der Reihe ist.</p>`,
 
         // Am Zug ist nur, wer mit diesem Browser wirklich mitspielt (state.meSeat kommt vom Server)
         isMyTurn(state) {

@@ -7,7 +7,8 @@ from . import bots
 from .rules import CRED_POS
 from .arena import Arena
 from .config import DEFAULTS
-from .model import make_net
+from .model import make_net, sample
+from .sim import Sim
 
 
 def load_net(path, ema=False):
@@ -116,6 +117,69 @@ def selfplay_stats(net, cfg, rounds=20000, seed=0):
         "bids_by_pos": [t[2 * p] / bids_n for p in range(CRED_POS)],
         "bids_per_round": bids_n / chal, "rounds_per_game": float(st["rounds"].sum() / max(1, st["games"].sum())),
     }
+
+
+def seats(net, cfg, n=4, n_bots=1, rounds=60000, seed=0, style=None, games=1024):
+    """Gemischter Tisch: n_bots Plätze spielt das Netz, die übrigen Rechner-Bots als Ersatz für Menschen.
+
+    Misst, ob es für die „Menschen“ einen Unterschied macht, vor wem sie sitzen: Wer vor dem Netz am Zug ist,
+    wird von ihm angezweifelt, wer vor einem „Menschen“ sitzt, von diesem. style: Stil aller „Menschen“; ohne
+    Angabe bekommt jeder Platz einen zufälligen Stil mit Streuung.
+    Rückgabe: Verhältnisse (Verlustquote · n) bot, before_bot, before_human und gap = before_human − before_bot
+    (0 = der Platz ist egal), ci (95 %) von gap, dazu wie oft das Netz die Gebote der „Menschen“ anzweifelt
+    (doubt), wie oft es damit recht hat (hit), und dasselbe für die „Menschen“ untereinander.
+    """
+    rng = np.random.default_rng(seed)
+    gen = torch.Generator().manual_seed(seed)
+    sim = Sim(games, rng, _one_hot_n(n), mu=tuple(cfg["cred_mu"]), k=cfg["cred_k"])
+    g = np.arange(games)
+    is_bot = np.zeros((games, n), bool)
+    params = np.zeros((games, n, bots.N_PARAMS), np.float32)
+
+    def assign(idx):
+        is_bot[idx] = np.argsort(rng.random((len(idx), n)), axis=1) < n_bots
+        params[idx] = bots.STYLES[style] if style else bots.sample_params(rng, (len(idx), n), None, cfg["calc_jitter"])[0]
+
+    assign(g)
+    # Plätze der „Menschen“ nach Art der nachfolgenden Person [Mensch, Bot]; Zweifel nach Art der zweifelnden Person
+    seat_rounds, seat_lost = np.zeros(2), np.zeros(2)
+    bot_lost = total = 0
+    bids, doubts, hits = np.zeros(2), np.zeros(2), np.zeros(2)
+    while total < rounds:
+        x, mask = sim.observe()
+        s = sim.turn.copy()
+        mine = is_bot[g, s]
+        act = np.zeros(games, np.int64)
+        rows = np.flatnonzero(mine)
+        if len(rows):
+            act[rows] = sample(net, x[rows], mask[rows], gen)[0]
+        rows = np.flatnonzero(~mine)
+        act[rows] = bots.act(sim, rows, mask[rows], params[rows, s[rows]], rng)
+        judged = (sim.cur > 0) & ~is_bot[g, sim.last]      # am Zug nach dem Gebot eines „Menschen“
+        info = sim.step(act)
+        won = info["ended"] & (info["loser"] != s)
+        for k in (0, 1):
+            sel = judged & (mine == bool(k))
+            bids[k] += sel.sum()
+            doubts[k] += (sel & info["ended"]).sum()
+            hits[k] += (sel & won).sum()
+        e = np.flatnonzero(info["ended"])
+        loser = info["loser"][e]
+        next_bot = np.roll(is_bot[e], -1, axis=1)
+        for k in (0, 1):
+            human = ~is_bot[e] & (next_bot == bool(k))
+            seat_rounds[k] += human.sum()
+            seat_lost[k] += human[np.arange(len(e)), loser].sum()
+        bot_lost += is_bot[e, loser].sum()
+        total += len(e)
+        assign(np.flatnonzero(info["over"]))
+    rate = seat_lost / np.maximum(seat_rounds, 1)
+    ci = 1.96 * n * float(np.sqrt((rate * (1 - rate) / np.maximum(seat_rounds, 1)).sum()))
+    return {"n": n, "bots": n_bots, "rounds": int(total), "bot": float(bot_lost / total * n / n_bots),
+            "before_bot": float(rate[1] * n), "before_human": float(rate[0] * n),
+            "gap": float((rate[0] - rate[1]) * n), "ci": ci,
+            "doubt": float(doubts[1] / max(bids[1], 1)), "hit": float(hits[1] / max(doubts[1], 1)),
+            "human_doubt": float(doubts[0] / max(bids[0], 1)), "human_hit": float(hits[0] / max(doubts[0], 1))}
 
 
 def load_spec(spec):

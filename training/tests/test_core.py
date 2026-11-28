@@ -211,6 +211,12 @@ def test_gae():
     over[4] = False
     _, valid = arena._gae(val, lrn, actor, ended, over, loser)
     assert valid[:, 0].tolist() == [True, True, True, False, False]
+    # mit Belohnung fürs gewonnene Anzweifeln: Platz 0 gewinnt den Zweifel in Zug 2 (+0,5), Platz 1 den in Zug 4
+    over[4] = True
+    arena.cfg = {**cfg, "catch_bonus": 0.5}
+    adv, _ = arena._gae(val, lrn, actor, ended, over, loser)
+    want = [0.5 + 0.9 * -3.0, -1.0 + 0.9 * 0.5, 0.5 + 0.9 * -3.0, -3.0, 0.5]
+    assert np.allclose((adv + val)[:, 0], want, atol=1e-6), (adv + val)[:, 0]
     print("gae: Vorteile stimmen mit der Rechnung von Hand überein")
 
 

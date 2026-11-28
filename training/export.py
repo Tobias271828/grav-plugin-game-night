@@ -44,7 +44,7 @@ def main():
     meta = {
         "name": "TromboneZero", "short": "T0", "exported": datetime.date.today().isoformat(),
         "steps": int(net.steps), "hidden": list(cfg["hidden"]), "feature_version": FEATURE_VERSION,
-        "game_penalty": cfg["game_penalty"], "n_probs": cfg["n_probs"], "note": args.note,
+        "game_penalty": cfg["game_penalty"], "catch_bonus": cfg.get("catch_bonus", 0.0), "n_probs": cfg["n_probs"], "note": args.note,
         "temperature": args.temperature, "ema": args.ema,
         "source": os.path.basename(os.path.dirname(os.path.abspath(args.net))) + "/" + os.path.basename(args.net),
     }

@@ -1,3 +1,9 @@
+# v1.3.1
+## (unreleased)
+
+1. [](#improved)
+    * Trombone with bots: the playing order is drawn so that the seat matters as little as possible. The smaller group (bots or humans) never sits next to each other; with at least as many bots as humans every human plays between two bots. With fewer bots than humans the table remembers who played directly before a bot and gives that seat to those who had it least often
+
 # v1.3.0
 ## 2026-11-28
 

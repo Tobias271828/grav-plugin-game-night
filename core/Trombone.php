@@ -39,6 +39,7 @@ function tb_init(): array
         'proposal' => null,            // Vorschlag, jemanden aufzunehmen: {seat, name, cards, by, yes: [Plätze]}
         'proposalResult' => null,      // {name, accepted, by} – zuletzt entschiedener Vorschlag
         'cred'    => [],               // seat => Glaubwürdigkeitszähler dieses Spiels, siehe tb_cred_update()
+        'beforeBot' => [],             // Token => Zahl der Spiele an diesem Tisch direkt vor einem Bot, siehe tb_seat_order()
     ];
 }
 
@@ -146,6 +147,47 @@ function tb_cred_update(array &$s, int $challenger, bool $true): void
         $c[2 * TB_CRED_POS + 4] += $true ? 1 : 0;
         $s['cred'][(string)$lastSeat] = $c;
     }
+}
+
+/**
+ * Reihenfolge eines neuen Spiels auslosen; wer vorne steht, beginnt. Ohne Bots ist jede Reihenfolge gleich
+ * wahrscheinlich. Mit Bots soll es möglichst egal sein, wo ein Mensch sitzt – ein Bot zweifelt anders an als
+ * ein Mensch, und seine Ansagen sind anders einzuschätzen:
+ *   - Die kleinere Gruppe (Bots oder Menschen) sitzt nie nebeneinander. Bei mindestens so vielen Bots wie
+ *     Menschen hat damit jeder Mensch einen Bot vor und einen Bot nach sich.
+ *   - Bei weniger Bots als Menschen sitzt nur ein Teil der Menschen direkt vor einem Bot. Das sind die, die
+ *     an diesem Tisch bisher am seltensten dort saßen ($before: Token => Zahl der Spiele); bei Gleichstand
+ *     entscheidet das Los.
+ * Dazu entstehen Gruppen aus je einem Menschen und dem Bot nach ihm; die Übrigen (nur Menschen oder nur
+ * Bots) verteilen sich zufällig auf die Gruppen – Menschen an den Anfang einer Gruppe, Bots ans Ende.
+ */
+function tb_seat_order(array $seated, array $before): array
+{
+    $bots = array_values(array_filter($seated, fn($p) => !empty($p['bot'])));
+    $humans = array_values(array_filter($seated, fn($p) => empty($p['bot'])));
+    shuffle($bots);
+    shuffle($humans);
+    if (!$bots || !$humans) {
+        return array_merge($humans, $bots);
+    }
+    // usort ist stabil: bei gleicher Zahl bleibt die eben ausgeloste Reihenfolge
+    usort($humans, fn($x, $y) => ($before[$x['token']] ?? 0) <=> ($before[$y['token']] ?? 0));
+    $n = min(count($bots), count($humans));
+    $groups = [];
+    for ($i = 0; $i < $n; $i++) {
+        $groups[] = [$humans[$i], $bots[$i]];
+    }
+    foreach (array_slice($humans, $n) as $p) {
+        array_unshift($groups[random_int(0, $n - 1)], $p);
+    }
+    foreach (array_slice($bots, $n) as $p) {
+        $groups[random_int(0, $n - 1)][] = $p;
+    }
+    shuffle($groups);
+    $order = array_merge(...$groups);
+    // Die Runde ist ein Kreis: an zufälliger Stelle beginnen, damit nicht immer ein Gruppenanfang das Spiel eröffnet
+    $k = random_int(0, count($order) - 1);
+    return array_merge(array_slice($order, $k), array_slice($order, 0, $k));
 }
 
 /** Spielt in der laufenden Runde mit (nicht raus, nicht erst beim nächsten Austeilen dabei). */
@@ -338,6 +380,7 @@ function tb_view(array $s, ?int $seat, string $token): array
     // Wer erst mit der nächsten Runde einsteigt, hat noch keine Karten (unter dem Platz liegen evtl. noch fremde)
     $s['myHand'] = $me && tb_is_active($me) ? ($s['hands'][(string)$me['seat']] ?? null) : null;
     unset($s['hands'], $s['cred']);   // die Zähler sind nicht geheim, aber nur für den Bot da
+    unset($s['beforeBot']);           // enthält Tokens
     unset($s['botDue'], $s['botTurn']);   // Denkpause des Bots, siehe tbot_schedule()
     foreach ($s['players'] as &$p) {
         unset($p['token']);   // auch die Server-Token der Bots; ihr Kennzeichen 'bot' bleibt
@@ -397,10 +440,25 @@ function tb_act(array &$room, int $seat, string $token, string $op, array $in): 
                     fail('Bitte ein Kartenspiel wählen');
                 }
             }
+            // Wer saß an diesem Tisch schon wie oft direkt vor einem Bot? Nur für die Menschen, die jetzt mitspielen;
+            // wer neu dazukommt, beginnt beim kleinsten Wert der anderen (und muss nichts „nachholen“)
+            $old = (array)($s['beforeBot'] ?? []);
+            $tokens = array_column(array_filter($seated, fn($p) => empty($p['bot'])), 'token');
+            $known = array_intersect_key($old, array_flip($tokens));
+            $before = array_fill_keys($tokens, $known ? (int)min($known) : 0);
+            foreach ($known as $token => $count) {
+                $before[$token] = (int)$count;
+            }
             $s = tb_init();
             $s['deck'] = $resolved;
             // Reihenfolge bei jedem Spiel neu auslosen (nicht nach Sitzplätzen); wer vorne steht, beginnt
-            shuffle($seated);
+            $seated = tb_seat_order($seated, $before);
+            foreach ($seated as $i => $p) {
+                if (empty($p['bot']) && !empty($seated[($i + 1) % $n]['bot'])) {
+                    $before[$p['token']]++;
+                }
+            }
+            $s['beforeBot'] = $before;
             $s['players'] = $seated;
             $s['starter'] = $seated[0]['seat'];
             tb_deal($s);
@@ -620,7 +678,9 @@ function tb_act(array &$room, int $seat, string $token, string $op, array $in): 
             if ($running && !$meActive && !tb_orphaned($room)) {
                 fail('Nur aktive Mitspielende können das Spiel abbrechen', 403);
             }
+            $before = $s['beforeBot'] ?? [];   // gilt für den Tisch, nicht für ein Spiel
             $s = tb_init();
+            $s['beforeBot'] = $before;
             return;
 
         default:

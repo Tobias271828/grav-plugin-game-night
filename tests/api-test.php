@@ -726,7 +726,9 @@ check($code === 409, 'Start mit falscher Personenzahl (Bots zählen mit) abgeleh
 [$code, $st] = bot_start('botslow', $b1, $h[0], 2);
 $flags = array_column($st['players'] ?? [], 'bot', 'seat');
 check($code === 200 && $st['phase'] === 'bidding' && $st['deck'] === '32' && $flags === [1 => true], '1 Mensch + 1 Bot startet; Kennzeichen steht bei den Mitspielenden', $st);
-check(!array_key_exists('botDue', $st) && !array_key_exists('botTurn', $st) && !array_key_exists('cred', $st), 'Antwort ohne interne Felder (Denkpause, Zähler)', array_keys($st));
+check(!array_key_exists('botDue', $st) && !array_key_exists('botTurn', $st) && !array_key_exists('cred', $st)
+    && !array_key_exists('beforeBot', $st), 'Antwort ohne interne Felder (Denkpause, Zähler, Sitzordnung)', array_keys($st));
+check((room_data('botslow', $b1)['state']['beforeBot'] ?? null) === [$h[0] => 1], 'der Tisch merkt sich, wer vor einem Bot saß', room_data('botslow', $b1)['state']['beforeBot'] ?? null);
 [$code] = bapi('botslow', ['action' => 'bot', 'op' => 'remove', 'room' => $b1, 'seat' => 1, 'token' => $h[0]]);
 check($code === 409, 'ein mitspielender Bot lässt sich nicht per remove wegnehmen', $code);
 if (!bot_to_move($st)) {
@@ -830,6 +832,29 @@ foreach ([1, 3] as $nBots) {
     [, $json] = bapi('bots', ['action' => 'get', 'room' => $bg, 'token' => $h[0]]);
     check(count(array_filter($json['room']['seats'], fn($s) => !empty($s['bot']))) === $nBots, 'nach dem Spiel sitzen die Bots noch am Tisch');
 }
+
+// Sitzordnung über die API: 3 Menschen und 1 Bot – nach drei Spielen saß jeder Mensch genau einmal vor dem Bot
+$bo = bot_table('botslow', [$h[0], $h[1], $h[2]], 1);
+$preds = [];
+$ok = true;
+for ($game = 0; $game < 3; $game++) {
+    [$code, $st] = bot_start('botslow', $bo, $h[0], 4);
+    $pl = $st['players'] ?? [];
+    $ok = $ok && $code === 200 && count($pl) === 4;
+    foreach ($pl as $i => $p) {
+        if (!empty($p['bot'])) {
+            $preds[] = $pl[($i + 3) % 4]['seat'];
+        }
+    }
+    bapi('botslow', ['action' => 'game', 'room' => $bo, 'op' => 'lobby', 'token' => $h[0]]);
+}
+sort($preds);
+check($ok && $preds === [0, 1, 2], 'bei weniger Bots als Menschen wechselt von Spiel zu Spiel, wer vor dem Bot sitzt', $preds);
+$bb = room_data('botslow', $bo)['state']['beforeBot'] ?? null;
+ksort($bb);
+$want = [$h[0] => 1, $h[1] => 1, $h[2] => 1];
+ksort($want);
+check($bb === $want, 'der Zähler dazu übersteht „Neues Spiel“ und Abbruch', $bb);
 
 // ---------------------------------------------------------------------------
 section('Trombone-Bots: aufnehmen, entfernen, verwaiste Spiele');
@@ -1291,6 +1316,64 @@ check($allowed === GameNight\NEW_CLIENTS_PER_NETWORK, 'pro /48-Netz höchstens 2
 check($created <= GameNight\NEW_CLIENTS_PER_NETWORK + 3, 'Zahl der Zählerdateien bleibt begrenzt', $created);
 $_SERVER['REMOTE_ADDR'] = '2001:db8:bbbb::1';
 check(GameNight\rate_limit('req', GameNight\client_key(), 100, 60), 'anderes /48-Netz ist nicht betroffen');
+
+// Trombone: Auslosung der Reihenfolge (tb_seat_order)
+$seatsOf = function (int $humans, int $bots): array {
+    $seated = [];
+    for ($i = 0; $i < $humans + $bots; $i++) {
+        $seated[] = ['seat' => $i, 'name' => "P$i", 'token' => "t$i", 'cards' => 1, 'out' => false] + ($i >= $humans ? ['bot' => true] : []);
+    }
+    return $seated;
+};
+$okAll = $okFew = $okBal = true;
+$starters = $firstPairs = [];
+for ($humans = 1; $humans <= 7; $humans++) {
+    for ($bots = 0; $humans + $bots <= 8; $bots++) {
+        $n = $humans + $bots;
+        $before = [];
+        for ($game = 0; $game < 60; $game++) {
+            $order = GameNight\tb_seat_order($seatsOf($humans, $bots), $before);
+            $seats = array_column($order, 'seat');
+            sort($seats);
+            $okAll = $okAll && $seats === range(0, $n - 1);
+            $starters["$humans/$bots"][$order[0]['seat']] = true;
+            $pairs = ['hh' => 0, 'bb' => 0, 'hb' => 0];
+            foreach ($order as $i => $p) {
+                $q = $order[($i + 1) % $n];
+                $kind = (empty($p['bot']) ? 'h' : 'b') . (empty($q['bot']) ? 'h' : 'b');
+                if ($n > 1 && isset($pairs[$kind])) {
+                    $pairs[$kind]++;
+                }
+                if ($kind === 'hb') {
+                    $before[$p['token']] = ($before[$p['token']] ?? 0) + 1;
+                }
+            }
+            // die kleinere Gruppe sitzt nie nebeneinander (zu zweit sind die beiden immer Nachbarn)
+            if ($bots > 0 && $n > 2) {
+                $okFew = $okFew && ($bots <= $humans ? $pairs['bb'] === 0 : true) && ($humans <= $bots ? $pairs['hh'] === 0 : true);
+            }
+            // weniger Bots als Menschen: nach jedem Spiel unterscheiden sich die Zähler um höchstens 1
+            if ($bots > 0 && $bots < $humans) {
+                $counts = array_values($before) + array_fill(0, $humans, 0);
+                $okBal = $okBal && $pairs['hb'] === $bots && max($counts) - min($counts) <= 1;
+            }
+        }
+        if ($humans === 3 && $bots === 0) {
+            for ($game = 0; $game < 300; $game++) {
+                $firstPairs[implode('', array_column(GameNight\tb_seat_order($seatsOf(3, 0), []), 'seat'))] = true;
+            }
+        }
+    }
+}
+check($okAll, 'Auslosung: alle Mitspielenden kommen genau einmal vor');
+check($okFew, 'Auslosung: die kleinere Gruppe (Bots oder Menschen) sitzt nie nebeneinander');
+check($okBal, 'Auslosung: bei weniger Bots als Menschen sitzen alle gleich oft vor einem Bot');
+check(count($firstPairs) === 6, 'Auslosung ohne Bots: jede Reihenfolge kommt vor', array_keys($firstPairs));
+check(count($starters['3/3']) === 6 && count($starters['2/5']) === 7 && count($starters['5/2']) === 7, 'Auslosung: jede Person kann beginnen, auch ein Bot');
+// vorgegebene Zähler: vor dem Bot sitzt eine der beiden Personen mit dem kleinsten Wert
+$order = GameNight\tb_seat_order($seatsOf(3, 1), ['t0' => 5, 't1' => 4, 't2' => 4]);
+$i = array_search(true, array_map(fn($p) => !empty($p['bot']), $order), true);
+check($order[($i + 3) % 4]['token'] !== 't0', 'Auslosung: wer am häufigsten vor dem Bot saß, sitzt jetzt nicht dort');
 
 require __DIR__ . '/konferenz-test.php';
 

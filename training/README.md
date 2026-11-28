@@ -36,7 +36,7 @@ python -m tests.test_core        # etwa 2 Minuten; der Teil „php“ braucht ph
 | `pipeline.py` | **Alles in einem Durchlauf:** prüfen, Referenzdateien erzeugen, Einstellungen suchen, langer Lauf, Auswahl (Liga, gemittelte Gewichte, Temperatur), Bericht, Angreifer-Test, Export. Derselbe Befehl setzt nach einem Abbruch fort; `--quick` ist ein Probedurchlauf in wenigen Minuten. |
 | `train.py` | Self-Play-Training (PPO). Schreibt `config.json`, `log.csv`, `latest.pt` und Zwischenstände `net_*.pt` in den Laufordner; mit `--resume` fortsetzbar. |
 | `tune.py` | Sucht gute Einstellungen: Zufallssuche mit schrittweiser Auslese, Ergebnis `best.json`. |
-| `evaluate.py` | Misst Netze: gegen Rechner-Bots aller Stile, Netz gegen Netz, Liga mehrerer Netze (`league`), Nutzen der Zähler, Self-Play-Statistik. |
+| `evaluate.py` | Misst Netze: gegen Rechner-Bots aller Stile, Netz gegen Netz, Liga mehrerer Netze (`league`), Nutzen der Zähler, Self-Play-Statistik, Platz-Messung an gemischten Tischen (`seats`). |
 | `export.py` | Schreibt `core/trombone-net.bin` (wahlweise gemittelte Gewichte, Temperatur) und prüft die Datei gegen PyTorch und gegen PHP. |
 | `gen_refs.py` | Erzeugt die Referenzdateien `tests/ref/` für `tests/bot-test.php` (Testnetz mit Zufallsgewichten und Referenzspiele; braucht nur numpy). Sie liegen nicht im Repository; das Ergebnis ist bei jedem Aufruf dasselbe. |
 
@@ -98,6 +98,41 @@ Ein Netz, das auf anderen Regeln oder Merkmalen trainiert wurde, spielt auf dem 
   es nicht mit völlig zufälligen Geboten beginnt. Mit `--set bc_iters=0` beginnt es wirklich bei null; das
   funktioniert auch, braucht aber am Anfang deutlich mehr Züge.
 
+## Varianten: „stark“ und „menschlicher“
+
+Das ausgelieferte Netz zweifelt Menschen selten an, dafür fast immer zu Recht. Wer direkt vor einem Bot sitzt,
+verliert deshalb seltener als jemand, der vor einem Menschen sitzt. Das Spiel gleicht das über die Sitzordnung
+aus (`tb_seat_order` in `core/Trombone.php`). Am Bot selbst lässt es sich nur mit einem anderen Lernsignal ändern:
+
+- **`catch_bonus`** (Vorgabe 0): Belohnung für die Person, die zu Recht anzweifelt – zusätzlich zu den Strafen
+  für verlorene Runden. Das Netz zweifelt dann öfter an, auch dort, wo es sich nach Verlusten nicht ganz lohnt.
+- **Messung:** `python evaluate.py seats NETZ [NETZ2 …]` setzt das Netz mit Rechner-Bots als Ersatz für Menschen an
+  einen Tisch und vergleicht deren Plätze. „Lücke“ = Verhältnis „Mensch vor Mensch“ − „Mensch vor Bot“; 0 heißt,
+  der Platz ist egal.
+- **Testläufe** (Nachtraining des ausgelieferten Netzes über 50 Mio. Züge; 4 Personen, davon 1 Bot):
+
+  | `catch_bonus` | Lücke | Bot am gemischten Tisch | allein unter ausgelieferten Netzen | schlechtester Stil |
+  | --- | --- | --- | --- | --- |
+  | 0 (ausgeliefert) | 0,47 | 0,52 | 1,00 | 0,80 |
+  | 0,5 | 0,32 | 0,49 | 1,10 | 1,09 |
+  | 1 | 0,19 | 0,53 | 1,34 | 1,23 |
+  | 2 | −0,04 | 0,72 | 1,64 | 1,62 |
+
+  Mit 1 halbiert sich die Lücke, ohne dass der Bot am gemischten Tisch öfter verliert; gegen starke Gegner wird
+  er aber ausnutzbar. Die Rechner-Bots sind nur eine Annahme darüber, wie Menschen spielen.
+- **Der Lauf für „menschlicher“** ist ein Nachtraining des fertigen Netzes, kein neuer Lauf von vorn – der Effekt
+  war im Test nach 10 Mio. Zügen fast ganz da. `menschlich.json` enthält die Einstellungen des langen Laufs von
+  `runs/t0` (Ergebnis der Suche), dazu `init_from`, `catch_bonus=1`, eine Lernrate, die beim Endwert jenes
+  Laufs beginnt, und dessen letztes Entropie-Gewicht:
+
+  ```sh
+  python pipeline.py runs/t1 --config menschlich.json --compare runs/t0/training/net_28670.pt@T0.5 \
+                     --final-steps 5e8 --out runs/t1/trombone-net.bin 2>&1 | tee -a runs/t1.out
+  ```
+
+  `--out` hält das Ergebnis aus `core/` heraus, bis entschieden ist, was damit geschieht. Der Bericht und die
+  Zusammenfassung enthalten die Platz-Messung beider Netze und das Duell mit dem Vergleichsnetz.
+
 ## Messgrößen
 
 Überall steht das **Verhältnis** = Verlustquote geteilt durch den fairen Anteil (1/n bei einem Platz).
@@ -115,6 +150,7 @@ Ein Netz, das auf anderen Regeln oder Merkmalen trainiert wurde, spielt auf dem 
 - **Durchschaubarkeit:** ein frisches Netz nur gegen die eingefrorene Endfassung trainieren
   (`--set frozen_opponent=…/net_xxxxx.pt`); je näher dessen `ratio` an 1 bleibt, desto schwerer ist der Bot
   auszunutzen.
+- `evaluate.py seats`: die Platz-Lücke an gemischten Tischen, siehe „Varianten“.
 - **Nutzen der Zähler:** `evaluate.py counters` vergleicht echte Zähler mit Zählern auf dem Vorwert.
 
 Der Rechner-Bot „standard“ ist eine schwache Messlatte, und ein Tisch nur aus „glaeubig“-Bots (rechnen die

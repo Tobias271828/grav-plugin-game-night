@@ -8,6 +8,10 @@
   python pipeline.py runs/t0 --redo auswahl      ab dieser Stufe neu (Stufen siehe unten). Fertige Trainingsläufe in
                                                  suche/ und training/ bleiben dabei erhalten; wer sie wirklich neu
                                                  rechnen will, löscht den Ordner
+  python pipeline.py runs/t1 --config menschlich.json --compare runs/t0/training/net_28670.pt@T0.5 \\
+                     --final-steps 5e8 --out runs/t1/trombone-net.bin
+                                                 Variante „menschlicher“: Nachtraining des fertigen Netzes mit
+                                                 Belohnung fürs gewonnene Anzweifeln (siehe README, „Varianten“)
 
 Im Repository liegt nichts Erzeugtes außer dem fertigen Netz core/trombone-net.bin. Alles andere entsteht hier:
 
@@ -18,7 +22,8 @@ Im Repository liegt nichts Erzeugtes außer dem fertigen Netz core/trombone-net.
   training  der lange Lauf mit der besten Einstellung (train.py); legt laufend Zwischenstände ab
   auswahl   Liga der letzten Zwischenstände (gegen alle Rechner-Bot-Stile und gegeneinander), auch mit
             gemittelten Gewichten (@ema); danach die Temperatur beim Spielen wählen
-  bericht   Abnahme gegen den Rechner-Bot „standard“, alle Stile, Nutzen der Zähler, Self-Play-Statistik
+  bericht   Abnahme gegen den Rechner-Bot „standard“, alle Stile, Nutzen der Zähler, Self-Play-Statistik;
+            Platz-Messung an gemischten Tischen, mit --compare auch für das Vergleichsnetz und im Duell mit ihm
   angriff   Durchschaubarkeit: ein Angreifer trainiert nur gegen das eingefrorene Endnetz
   export    core/trombone-net.bin schreiben, mit PHP abgleichen, PHP-Tests
 
@@ -118,7 +123,7 @@ class Pipeline:
         rows = list(csv.DictReader(open(os.path.join(run, "log.csv"))))
         sps = float(rows[-1]["sps"])
         a = self.a
-        tune = 0 if a.no_tune else sum(a.tune_steps * 3 ** s * max(1, math.ceil(a.tune_trials / 3 ** s)) for s in range(a.tune_stages))
+        tune = 0 if a.no_tune or a.config else sum(a.tune_steps * 3 ** s * max(1, math.ceil(a.tune_trials / 3 ** s)) for s in range(a.tune_stages))
         # Die Suche läuft mit --parallel Läufen zu je einem Simulationsprozess; grob so schnell wie ein voller Lauf
         hours = {"suche": tune / sps / 3600, "training": a.final_steps / sps / 3600,
                  "angriff": 0 if a.no_exploit else a.exploit_steps / sps / 3600}
@@ -128,6 +133,9 @@ class Pipeline:
         return {"sps": sps, "stunden": hours}
 
     def suche(self):
+        if self.a.config:
+            self.say(f"  übersprungen (--config): Der lange Lauf nimmt die Einstellungen aus {self.a.config}.")
+            return {"config": json.load(open(self.a.config)), "grund": f"aus {self.a.config}"}
         if self.a.no_tune:
             self.say("  übersprungen (--no-tune): Der lange Lauf nimmt die Vorgaben.")
             return {"config": {}, "grund": "ohne Suche"}
@@ -208,7 +216,20 @@ class Pipeline:
         if not rep["accepted"]:
             self.say("  ACHTUNG: Abnahme nicht erfüllt (Verhältnis über 0,8 gegen „standard“ an mindestens einer "
                      "Tischgröße). Das Netz wird trotzdem exportiert – vor dem Ausliefern ansehen.")
-        return {"abnahme": bool(rep["accepted"]), "datei": out}
+        res = {"abnahme": bool(rep["accepted"]), "datei": out}
+        spec, other = self.state["auswahl"]["spec"], self.a.compare
+        seats = os.path.join(self.dir, "plaetze.json")
+        self.py("evaluate.py", "seats", spec, *([other] if other else []), "--rounds", str(self.a.rounds), "--out", seats)
+        rows = json.load(open(seats))
+        res["luecke"] = {"/".join(s.split(os.sep)[-3:]): [round(r["gap"], 3) for r in rows[s]] for s in rows}
+        if other:
+            from tz import evaluate as ev
+            a, b = ev.load_spec(spec), ev.load_spec(other)
+            res["duell"] = {name: ev.duel(a, b, a.cfg, rounds=self.a.rounds, seed=21 + i, seats_a=k)["mean_ratio"]
+                            for i, (name, k) in enumerate({"halber_tisch": None, "allein": 1}.items())}
+            self.say(f"  Gegen das Vergleichsnetz: am halben Tisch {res['duell']['halber_tisch']:.3f}, "
+                     f"allein unter lauter Vergleichsnetzen {res['duell']['allein']:.3f} (1 = gleich stark)")
+        return res
 
     def angriff(self):
         if self.a.no_exploit:
@@ -224,7 +245,8 @@ class Pipeline:
         else:
             os.makedirs(run, exist_ok=True)
             open(mark, "w").write(sel["spec"])
-            self.py("train.py", run, *self.sets([f"frozen_opponent={sel['spec']}",
+            # der Angreifer lernt mit dem reinen Lernsignal, auch wenn das Netz mit catch_bonus trainiert wurde
+            self.py("train.py", run, *self.sets([f"frozen_opponent={sel['spec']}", "catch_bonus=0",
                                                   f"init_from={sel['netz']}" + ("@ema" if sel["ema"] else ""),
                                                   f"total_steps={int(self.a.exploit_steps)}", f"workers={self.a.workers}",
                                                   "eval_every=1000000000", "checkpoint_every=1000000000"]))
@@ -238,7 +260,8 @@ class Pipeline:
 
     def export(self):
         sel = self.state["auswahl"]
-        out = os.path.join(self.dir, "trombone-net.bin") if self.a.quick else os.path.join(ROOT, "core", "trombone-net.bin")
+        out = self.a.out or (os.path.join(self.dir, "trombone-net.bin") if self.a.quick
+                             else os.path.join(ROOT, "core", "trombone-net.bin"))
         cmd = ["export.py", sel["netz"], "--temperature", f"{sel['temperatur']:g}", "--out", out,
                "--note", f"pipeline.py, {os.path.basename(self.dir)}"]
         if sel["ema"]:
@@ -274,11 +297,17 @@ class Pipeline:
         self.say(f"  Netz:       {os.path.relpath(sel['netz'], self.dir)}" + (" (@ema)" if sel["ema"] else "")
                  + f", Temperatur {sel['temperatur']:g}")
         self.say(f"  Abnahme:    {'erfüllt' if rep['abnahme'] else 'NICHT erfüllt'} (Einzelheiten: {rep['datei']})")
+        for name, gaps in rep.get("luecke", {}).items():
+            self.say(f"  Platz-Lücke: {' / '.join(f'{g:+.2f}' for g in gaps)}  {name}  (0 = Platz egal; Tische wie im Bericht)")
+        if "duell" in rep:
+            self.say(f"  Vergleich:  {rep['duell']['halber_tisch']:.3f} am halben Tisch, {rep['duell']['allein']:.3f} allein (1 = gleich stark)")
         if att["verhaeltnis"] is not None:
             self.say(f"  Angreifer:  {att['verhaeltnis']:.3f} (über 0,9 = schwer auszunutzen)")
         self.say(f"  Datei:      {self.state['export']['datei']}")
         if self.a.quick:
             self.say("  Das war der Probedurchlauf (--quick): Dieses Netz ist nicht zum Ausliefern gedacht.")
+        elif self.a.out:
+            self.say("  Die Datei liegt nicht in core/: Der Server spielt weiter mit dem bisherigen Netz.")
         else:
             self.say("  Danach: Browsertests (tests/e2e/README.md), tools/server-check.php auf dem Webspace, am Tisch "
                      "ausprobieren, core/trombone-net.bin committen.")
@@ -290,6 +319,10 @@ def main():
     ap.add_argument("dir", help="Ordner für diesen Durchlauf, z. B. runs/t0")
     ap.add_argument("--quick", action="store_true", help="Probedurchlauf mit winzigen Budgets")
     ap.add_argument("--no-tune", action="store_true", help="ohne Suche nach Einstellungen")
+    ap.add_argument("--config", help="JSON-Datei mit den Einstellungen des langen Laufs – statt der Suche. Gilt nur für "
+                                     "den langen Lauf, nicht für Probe und Angreifer")
+    ap.add_argument("--compare", metavar="NETZ", help="Vergleichsnetz für den Bericht (Platz-Messung und Duell)")
+    ap.add_argument("--out", help="Gewichtsdatei des Exports (Vorgabe: core/trombone-net.bin)")
     ap.add_argument("--no-exploit", action="store_true", help="ohne den Angreifer-Lauf")
     ap.add_argument("--redo", choices=STAGES, help="ab dieser Stufe neu rechnen")
     ap.add_argument("--workers", type=int, default=min(6, max(1, cores // 2)), help="Simulationsprozesse des langen Laufs")
