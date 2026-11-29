@@ -2,8 +2,9 @@
 
 Hier entsteht das Netz des Trombone-Bots „TromboneZero“ (T0). Trainiert wird lokal in Python auf der CPU,
 ausschließlich durch Spiele des Netzes gegen sich selbst, gegen ältere und leicht veränderte Fassungen von
-sich und gegen mathematische Rechner-Bots – ohne menschliche Spiele. Der Server bekommt nur die fertige
-Gewichtsdatei `core/trombone-net.bin`. Dieser Ordner gehört nicht in die Release-Pakete.
+sich und gegen mathematische Rechner-Bots – ohne menschliche Spiele. Der Server bekommt nur die fertigen
+Gewichtsdateien `core/trombone-net.bin` und `core/trombone-net-human.bin` (siehe „Varianten“). Dieser Ordner gehört
+nicht in die Release-Pakete.
 
 ## Bauplan
 
@@ -40,7 +41,7 @@ python -m tests.test_core        # etwa 2 Minuten; der Teil „php“ braucht ph
 | `export.py` | Schreibt `core/trombone-net.bin` (wahlweise gemittelte Gewichte, Temperatur) und prüft die Datei gegen PyTorch und gegen PHP. |
 | `gen_refs.py` | Erzeugt die Referenzdateien `tests/ref/` für `tests/bot-test.php` (Testnetz mit Zufallsgewichten und Referenzspiele; braucht nur numpy). Sie liegen nicht im Repository; das Ergebnis ist bei jedem Aufruf dasselbe. |
 
-**Erzeugte Dateien:** Im Repository liegt nichts Erzeugtes außer dem fertigen Netz `core/trombone-net.bin`.
+**Erzeugte Dateien:** Im Repository liegt nichts Erzeugtes außer den fertigen Netzen `core/trombone-net*.bin`.
 `tests/ref/`, `runs/` und `cache/` sind in `.gitignore` eingetragen und entstehen aus dem Code; GitHub Actions
 erzeugt `tests/ref/` vor den PHP-Tests selbst. Die Rechner-Bots, gegen die trainiert und gemessen wird, sind
 Formeln (`tz/bots.py`) und brauchen kein Training.
@@ -98,7 +99,7 @@ Ein Netz, das auf anderen Regeln oder Merkmalen trainiert wurde, spielt auf dem 
   es nicht mit völlig zufälligen Geboten beginnt. Mit `--set bc_iters=0` beginnt es wirklich bei null; das
   funktioniert auch, braucht aber am Anfang deutlich mehr Züge.
 
-## Varianten: „stark“ und „menschlicher“
+## Varianten: „stark“ und „menschenähnlich“
 
 Das ausgelieferte Netz zweifelt Menschen selten an, dafür fast immer zu Recht. Wer direkt vor einem Bot sitzt,
 verliert deshalb seltener als jemand, der vor einem Menschen sitzt. Das Spiel gleicht das über die Sitzordnung
@@ -120,7 +121,7 @@ aus (`tb_seat_order` in `core/Trombone.php`). Am Bot selbst lässt es sich nur m
 
   Mit 1 halbiert sich die Lücke, ohne dass der Bot am gemischten Tisch öfter verliert; gegen starke Gegner wird
   er aber ausnutzbar. Die Rechner-Bots sind nur eine Annahme darüber, wie Menschen spielen.
-- **Der Lauf für „menschlicher“** ist ein Nachtraining des fertigen Netzes, kein neuer Lauf von vorn – der Effekt
+- **Der Lauf für „menschenähnlich“** ist ein Nachtraining des fertigen Netzes, kein neuer Lauf von vorn – der Effekt
   war im Test nach 10 Mio. Zügen fast ganz da. `menschlich.json` enthält die Einstellungen des langen Laufs von
   `runs/t0` (Ergebnis der Suche), dazu `init_from`, `catch_bonus=1`, eine Lernrate, die beim Endwert jenes
   Laufs beginnt, und dessen letztes Entropie-Gewicht:
@@ -130,8 +131,14 @@ aus (`tb_seat_order` in `core/Trombone.php`). Am Bot selbst lässt es sich nur m
                      --final-steps 5e8 --out runs/t1/trombone-net.bin 2>&1 | tee -a runs/t1.out
   ```
 
-  `--out` hält das Ergebnis aus `core/` heraus, bis entschieden ist, was damit geschieht. Der Bericht und die
-  Zusammenfassung enthalten die Platz-Messung beider Netze und das Duell mit dem Vergleichsnetz.
+  `--out` hält das Ergebnis zunächst aus `core/` heraus. Der Bericht und die Zusammenfassung enthalten die
+  Platz-Messung beider Netze und das Duell mit dem Vergleichsnetz.
+- **Ergebnis** (`runs/t1`, 500 Mio. Züge): Lücke 0,20 / 0,28 / 0,21 statt 0,48 / 0,62 / 0,66 (4 Personen mit 1 Bot,
+  6 mit 1, 5 mit 2); am gemischten Tisch verliert der Bot so selten wie zuvor (0,53). Allein unter ausgelieferten
+  Netzen 1,24, Angreifer 0,81 statt 0,86; gegen die Stile „glaeubig“ und „erstbluff“ etwa 1,0 statt 0,78 und 0,65.
+- **Auf dem Server** liegen beide Netze, die Runde wählt vor dem Start ohne Vorauswahl (`TBOT_STYLES` in `core/TromboneBot.php`):
+  `core/trombone-net-human.bin` („menschenähnlich“, aus `runs/t1`) und `core/trombone-net.bin` („stark“,
+  aus `runs/t0`).
 
 ## Messgrößen
 

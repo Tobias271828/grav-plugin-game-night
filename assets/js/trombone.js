@@ -90,9 +90,12 @@
     const plain = name => String(name).split(BOT_MARK).join('');
     const rich = text => String(text).split(BOT_MARK).flatMap((part, i) => (i ? [botBadge(), part] : [part]));
 
+    // Spielweisen der Bots (Kennungen vom Server, siehe TBOT_STYLES in TromboneBot.php)
+    const styleName = style => (style === 'strong' ? t('stark', 'strong') : t('menschenähnlich', 'human-like'));
+
     // lokaler Zustand des Gebots-Baukastens; wird bei jedem neuen Gebot zurückgesetzt
     let comp = { key: '', cat: null, a: null, b: null, busy: false };
-    let addPanel = { open: false, seat: null, cards: null };   // „Person aufnehmen“
+    let addPanel = { open: false, seat: null, cards: null, style: null };   // „Person aufnehmen“ (style: Spielweise, nur für den ersten Bot)
     // Auf- und zugeklappte Verlaufs-Abschnitte bleiben so, wenn die Seite neu aufgebaut wird (z. B. nach jeder Ansage)
     const openState = {};
     const keepOpen = (name, byDefault = false) => ({ open: openState[name] ?? byDefault, ontoggle: e => { openState[name] = e.target.open; } });
@@ -126,7 +129,10 @@
             by the “Bot” badge, which only the server assigns – never by their name. They see only their own cards and are computed
             on this server while a player has the table open; no data leaves the server. Bots bid and challenge, but never vote.
             With bots at the table the playing order is drawn so that the seat matters as little as possible: the smaller group (bots or humans)
-            never sits next to each other, and with fewer bots than humans it changes from game to game who plays directly before a bot.</p>`
+            never sits next to each other, and with fewer bots than humans it changes from game to game who plays directly before a bot.
+            Before the start you choose how the bots of the table play: <b>human-like</b> – they challenge about as often as people do,
+            so it matters less whether you sit before a bot or before a person – or <b>strong</b> – they play only to lose as rarely as
+            possible and challenge rarely, but then mostly with good reason.</p>`
             : `
             <p><b>Karten:</b> Bei 2 Personen 32 Blatt (7 bis Ass) + 1 Joker, ab 4 Personen 52 Blatt + 2 Joker, bei 3 Personen wird vor dem Start gewählt.
             Joker sind beliebig und zählen als jeder Rang. Ein Sechsling kann nur mit 52 Blatt + 2 Jokern geboten werden.</p>
@@ -145,7 +151,10 @@
             am Abzeichen „Bot“, das nur der Server vergibt – nie am Namen. Sie sehen nur ihre eigenen Karten und werden auf diesem Server
             berechnet, solange jemand den Tisch geöffnet hat; dabei verlassen keine Daten den Server. Bots bieten und zweifeln an, stimmen aber nie ab.
             Mit Bots am Tisch wird die Reihenfolge so ausgelost, dass der Platz möglichst wenig ausmacht: Die kleinere Gruppe (Bots oder Menschen)
-            sitzt nie nebeneinander, und bei weniger Bots als Menschen wechselt von Spiel zu Spiel, wer direkt vor einem Bot an der Reihe ist.</p>`,
+            sitzt nie nebeneinander, und bei weniger Bots als Menschen wechselt von Spiel zu Spiel, wer direkt vor einem Bot an der Reihe ist.
+            Vor dem Start wählt ihr, wie die Bots des Tisches spielen: <b>menschenähnlich</b> – sie zweifeln etwa so oft an wie Menschen,
+            dadurch macht es weniger aus, ob man vor einem Bot oder vor einem Menschen sitzt – oder <b>stark</b> – sie spielen allein darauf,
+            möglichst selten zu verlieren, und zweifeln selten an, dann aber meist zu Recht.</p>`,
 
         // Am Zug ist nur, wer mit diesem Browser wirklich mitspielt (state.meSeat kommt vom Server)
         isMyTurn(state) {
@@ -214,7 +223,10 @@
             const info = h('div', { class: 'tb-info small muted' },
                 t(`Runde ${state.round}`, `Round ${state.round}`), ' · ',
                 state.deck === '32' ? t('32 Karten + 1 Joker', '32 cards + 1 joker') : t('52 Karten + 2 Joker', '52 cards + 2 jokers'), ' · ',
-                t(`${totalCards} Karten im Spiel`, `${totalCards} cards in play`));
+                t(`${totalCards} Karten im Spiel`, `${totalCards} cards in play`),
+                // nur wenn es etwas zu wählen gab und Bots mitspielen
+                (room.botStyles || []).length > 1 && room.botStyle && players.some(p => p.bot)
+                    ? ' · ' + t(`Bots spielen ${styleName(room.botStyle)}`, `Bots play ${styleName(room.botStyle)}`) : null);
 
             // --- Aktuelle Ansage und eigene Karten in einem Kasten (auf dem Handy bleibt so das Bieten ohne Scrollen erreichbar)
             let current = null, hand = null;
@@ -357,7 +369,7 @@
         // genommen wurde und noch am Tisch sitzt, lässt sich wie eine Person wieder aufnehmen
         const tag = seat => plain(ctx.room.seats[seat].name) + (ctx.room.seats[seat].bot ? BOT_MARK : '');
         if (!addPanel.open) {
-            return h('button', { class: 'btn', onclick: () => { addPanel = { open: true, seat: null, cards: null }; redraw(); } },
+            return h('button', { class: 'btn', onclick: () => { addPanel = { open: true, seat: null, cards: null, style: null }; redraw(); } },
                 t('+ Person aufnehmen', '+ Add player'));
         }
         const cands = candidates(state, ctx.room);
@@ -369,7 +381,10 @@
         const label = seat => (seat === 'bot' ? t('neuen Bot', 'a new bot') : tag(seat));
         const playing = (state.players || []).filter(p => !p.out).length;
         const full = state.deck === '32' && playing >= 5;
-        const ready = addPanel.seat !== null && addPanel.cards !== null;
+        // Der erste Bot im Spiel: Gibt es mehrere Spielweisen, wird mit dem Vorschlag gewählt; weitere Bots übernehmen sie
+        const isBotSeat = addPanel.seat === 'bot' || (addPanel.seat !== null && !!ctx.room.seats[addPanel.seat].bot);
+        const askStyle = isBotSeat && (ctx.room.botStyles || []).length > 1 && !(state.players || []).some(p => p.bot && !p.out);
+        const ready = addPanel.seat !== null && addPanel.cards !== null && (!askStyle || addPanel.style !== null);
 
         return h('div', { class: 'tb-add' },
             h('div', { class: 'tb-add-head' },
@@ -389,6 +404,10 @@
                 !cands.length ? h('p', { class: 'small muted', style: { margin: '0 0 .5rem' } },
                     t('Eine Person muss zuerst den Link öffnen und auf „Mitmachen“ tippen. Danach erscheint sie hier.',
                       'A person first has to open the link and tap “Join”. Then they appear here.')) : null,
+                ...(askStyle ? [h('div', { class: 'tb-label' }, t('Spielweise der Bots', 'How the bots play')),
+                    h('div', { class: 'tb-chips tb-addstyle' }, ctx.room.botStyles.map(val => h('button', {
+                        class: 'tb-chip' + (addPanel.style === val ? ' on' : ''), onclick: () => { addPanel.style = val; redraw(); },
+                    }, styleName(val))))] : []),
                 h('div', { class: 'tb-label' }, t('Mit wie vielen Karten?', 'With how many cards?')),
                 h('div', { class: 'tb-ranks' }, [1, 2, 3, 4, 5, 6].map(k => h('button', {
                     class: 'tb-rankbtn' + (addPanel.cards === k ? ' on' : ''), onclick: () => { addPanel.cards = k; redraw(); },
@@ -396,7 +415,7 @@
                 h('button', {
                     class: 'btn primary tb-big', disabled: !ready, style: { marginTop: '.6rem' },
                     onclick: async () => {
-                        const d = { seat: addPanel.seat, cards: addPanel.cards };
+                        const d = { seat: addPanel.seat, cards: addPanel.cards, ...(askStyle ? { style: addPanel.style } : {}) };
                         addPanel.open = false;
                         if (d.seat === 'bot') {
                             // erst an den Tisch setzen, dann vorschlagen; lehnt jemand ab, nimmt der Server ihn wieder weg
@@ -406,6 +425,7 @@
                         await doAction('propose', d);
                     },
                 }, ready ? rich(t(`${label(addPanel.seat)} mit ${addPanel.cards} vorschlagen`, `Propose ${label(addPanel.seat)} with ${addPanel.cards}`))
+                         : askStyle ? t('Person, Spielweise und Kartenzahl wählen', 'Choose person, way of playing and number of cards')
                          : t('Person und Kartenzahl wählen', 'Choose person and number of cards')),
                 h('p', { class: 'small muted', style: { margin: '.4rem 0 0' } },
                     t('Alle aktiven Mitspielenden müssen zustimmen (Bots stimmen nicht ab).', 'All active players have to agree (bots do not vote).')),
@@ -416,7 +436,7 @@
         const prop = state.proposal;
         const res = state.proposalResult;
         // nameOf liefert Namen mit Platzhalter fürs Bot-Abzeichen; ebenso die vorgeschlagene Person (Kennzeichen vom Server)
-        const who = x => plain(x.name) + (x.bot ? BOT_MARK : '');
+        const who = x => plain(x.name) + (x.bot ? BOT_MARK : '') + (x.style ? ` (${styleName(x.style)})` : '');
         if (!prop) {
             if (!res || res.round !== state.round) return null;
             return res.accepted
@@ -475,6 +495,13 @@
             class: 'tb-chip' + (deckChoice === val ? ' on' : ''), disabled: mySeat === null,
             onclick: () => doAction('deck', { deck: val }),
         }, deckName(val));
+        // Spielweise der Bots: gilt für alle Bots des Tisches, liegt wie die Deckwahl auf dem Server. Ohne Vorauswahl:
+        // Gibt es mehrere, muss die Runde vor einem Spiel mit Bots eine wählen (room.botStyle ist bis dahin null)
+        const needStyle = bots > 0 && (room.botStyles || []).length > 1 && !room.botStyle;
+        const styleBtn = val => h('button', {
+            class: 'tb-chip' + (room.botStyle === val ? ' on' : ''), disabled: mySeat === null,
+            onclick: () => doAction('botstyle', { style: val }),
+        }, styleName(val));
 
         return h('div', { class: 'tb' },
             h('div', { class: 'tb-status' }, t('Wer spielt mit?', 'Who is playing?')),
@@ -499,6 +526,13 @@
                 title: t('Einen Bot (TromboneZero, kurz T0) an den Tisch setzen', 'Add a bot (TromboneZero, T0 for short) to the table'),
                 onclick: () => botAction('add', freeSeat),
             }, t('+ Bot hinzufügen', '+ Add bot')) : null,
+            bots && (room.botStyles || []).length > 1 ? h('div', { class: 'tb-deck tb-botstyle' },
+                h('div', { class: 'tb-label' }, t('Spielweise der Bots', 'How the bots play')),
+                h('div', { class: 'tb-chips' }, room.botStyles.map(styleBtn)),
+                room.botStyle ? h('p', { class: 'small muted', style: { margin: '0' } }, room.botStyle === 'strong'
+                    ? t('Spielen allein darauf, selten zu verlieren, und zweifeln daher selten an.',
+                        'Play only to lose rarely and therefore challenge rarely.')
+                    : t('Zweifeln etwa so oft an wie Menschen.', 'Challenge about as often as people do.')) : null) : null,
             h('div', { class: 'tb-deck' },
                 h('div', { class: 'tb-label' }, t('Kartenspiel', 'Deck')),
                 fixedDeck
@@ -507,11 +541,12 @@
                     : [h('p', { class: 'small muted', style: { margin: '0 0 .4rem' } }, t('Bei 3 Personen entscheidet ihr:', 'With 3 players you decide:')),
                        h('div', { class: 'tb-chips' }, deckBtn('32'), deckBtn('52'))]),
             mySeat !== null ? h('button', {
-                class: 'btn primary tb-big', disabled: n < 2 || (n === 3 && !deckChoice),
+                class: 'btn primary tb-big', disabled: n < 2 || (n === 3 && !deckChoice) || needStyle,
                 // Personenzahl mitschicken: hat sich inzwischen jemand hingesetzt, lehnt der Server ab
                 onclick: () => doAction('start', { players: n }),
             }, n < 2 ? t('Warte auf mindestens 2 Personen …', 'Waiting for at least 2 players …')
                 : n === 3 && !deckChoice ? t('Erst Kartenspiel wählen', 'Choose a deck first')
+                : needStyle ? t('Erst Spielweise der Bots wählen', 'Choose how the bots play first')
                 : bots ? t(`Spiel starten (${startWith})`, `Start game (${startWith})`)
                 : t(`Spiel starten (${n} Personen)`, `Start game (${n} players)`)) : null,
         );

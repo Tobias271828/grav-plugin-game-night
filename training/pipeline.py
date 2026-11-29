@@ -10,10 +10,10 @@
                                                  rechnen will, löscht den Ordner
   python pipeline.py runs/t1 --config menschlich.json --compare runs/t0/training/net_28670.pt@T0.5 \\
                      --final-steps 5e8 --out runs/t1/trombone-net.bin
-                                                 Variante „menschlicher“: Nachtraining des fertigen Netzes mit
+                                                 Variante „menschenähnlich“: Nachtraining des fertigen Netzes mit
                                                  Belohnung fürs gewonnene Anzweifeln (siehe README, „Varianten“)
 
-Im Repository liegt nichts Erzeugtes außer dem fertigen Netz core/trombone-net.bin. Alles andere entsteht hier:
+Im Repository liegt nichts Erzeugtes außer den fertigen Netzen core/trombone-net*.bin. Alles andere entsteht hier:
 
   pruefen   Referenzspiele und Testnetz für die Tests (tests/ref/, nicht im Repository) neu erzeugen; Tests
             des Trainingscodes; PHP gegen Python abgleichen

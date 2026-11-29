@@ -91,9 +91,9 @@ function instance_config(array $raw, string $dataDir, string $stateDir): array
         'max_bots_per_client' => max(0, (int)$c['max_bots_per_client']),
         'max_bots_total'      => max(0, (int)$c['max_bots_total']),
         'bot_moves_per_minute' => max(0, (int)$c['bot_moves_per_minute']),
-        // Nicht einstellbar (nur die Tests setzen hier andere Werte ein): Gewichtsdatei des Trombone-Bots
-        // und seine Denkpause in Millisekunden [von, bis]
-        'net_file'            => __DIR__ . '/trombone-net.bin',
+        // Nicht einstellbar (nur die Tests setzen hier andere Werte ein): Gewichtsdateien des Trombone-Bots
+        // je Spielweise (siehe TBOT_STYLES) und seine Denkpause in Millisekunden [von, bis]
+        'net_files'           => ['human' => __DIR__ . '/trombone-net-human.bin', 'strong' => __DIR__ . '/trombone-net.bin'],
         'bot_delay'           => [2000, 4000],
     ];
 }
@@ -155,7 +155,9 @@ const EN = [
     'Das Spiel läuft schon' => 'The game is already running',
     'Mindestens zwei Personen müssen mitspielen' => 'At least two players are needed',
     'Bitte ein Kartenspiel wählen' => 'Please choose a deck',
+    'Bitte wählen, wie die Bots spielen sollen' => 'Please choose how the bots should play',
     'Ungültiges Kartenspiel' => 'Invalid deck',
+    'Diese Spielweise gibt es hier nicht' => 'This way of playing is not available here',
     'Ungültige Anfrage' => 'Invalid request',
     'Die Mitspielenden haben sich gerade geändert – bitte noch einmal prüfen.' => 'The players have just changed – please check again.',
     'Nur aktive Mitspielende können jemanden entfernen' => 'Only active players can remove someone',
@@ -470,6 +472,10 @@ function public_room(array $room, ?int $seat, string $token): array
         $room['state'] = tb_view($room['state'], $seat, $token);
         $room['state']['orphaned'] = $orphaned;   // dann darf jede Person am Tisch abbrechen
         $room['maxBots'] = tbot_offered();        // so viele Bots bietet die Instanz pro Tisch an (0 = keine)
+        $room['botStyles'] = $room['maxBots'] ? tbot_styles() : [];   // Spielweisen zur Wahl
+        // Im Spiel: so spielen die Bots. Davor: die Wahl der Runde, null = noch zu wählen
+        $running = in_array($room['state']['phase'] ?? '', ['bidding', 'reveal'], true);
+        $room['botStyle'] = !$room['maxBots'] ? null : ($running ? tbot_style($room['state']) : tbot_chosen($room['state']));
     } elseif ($room['game'] === 'werbinich') {
         $orphaned = wb_orphaned($room);
         $room['state'] = wb_view($room['state'], $seat, $token);

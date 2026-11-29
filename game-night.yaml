@@ -19,7 +19,7 @@ enabled: true
 #     contact_url: ''            # link for feedback shown on the overview page (empty = none)
 #     games: []                  # offered games (empty = all): trombone, zahlenkampf (Rithmomachia),
 #                                # werbinich (Who am I?), handbrain (four-player chess), connect4 (Four in a Row)
-#     bots: true                 # Trombone: offer bots (TromboneZero); needs the weight file core/trombone-net.bin
+#     bots: true                 # Trombone: offer bots (TromboneZero); needs a weight file core/trombone-net*.bin
 #     max_bots: 7                # Trombone: at most this many bots per table (0 = none)
 #     max_bots_per_client: 21    # Trombone: bots seated at the same time that one IP address has added (0 = unlimited)
 #     max_bots_total: 70         # Trombone: bots seated at the same time in this instance (0 = unlimited)

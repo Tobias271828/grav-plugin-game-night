@@ -28,7 +28,7 @@ return [
     'games' => [],
 
     // Trombone: offer bots ("TromboneZero")? They are computed on this server (inside the requests of the people
-    // at the table) and need the weight file core/trombone-net.bin; without it there are no bots.
+    // at the table) and need a weight file core/trombone-net*.bin; without one there are no bots.
     'bots'     => true,
     'max_bots' => 7,                  // at most this many bots per table (0 = none)
     // Bots cost computing time on this server, so they have limits of their own (0 = unlimited):

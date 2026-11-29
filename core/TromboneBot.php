@@ -2,7 +2,7 @@
 /*
  * Trombone-Bot „TromboneZero“ (kurz T0): zieht seine Züge aus einem kleinen neuronalen Netz, das lokal per
  * Self-Play trainiert wurde (Ordner training/, nicht Teil der Release-Pakete). Der Server bekommt nur die
- * fertige Gewichtsdatei core/trombone-net.bin und wertet sie hier in reinem PHP aus.
+ * fertigen Gewichtsdateien – je Spielweise eine, siehe TBOT_STYLES – und wertet sie hier in reinem PHP aus.
  *
  *   1. Wahrscheinlichkeitsrechner: Wie wahrscheinlich ist ein Gebot aus Sicht einer Hand? (exakt)
  *   2. Merkmale: der Spielstand aus Sicht des Bot-Platzes als Vektor von TBOT_INPUTS Zahlen
@@ -11,7 +11,7 @@
  *
  * Rechner, Merkmale und Maske müssen exakt zu training/tz/ passen (calc.py, features.py); die Tests
  * vergleichen beide Seiten über Referenzdateien (tests/bot-test.php, training/tests/).
- * Fehlt die Gewichtsdatei oder passt ihre Version nicht, gibt es keine Bots.
+ * Fehlt eine Gewichtsdatei oder passt ihre Version nicht, gibt es diese Spielweise nicht; ohne jede keine Bots.
  *
  * Aktionen: Index 0 = Anzweifeln, 1..312 = alle Gebote aufsteigend nach tb_cmp.
  * Der Bot benutzt nur, was sein Platz sehen darf: die eigene Hand und offene Angaben.
@@ -28,6 +28,17 @@ const TBOT_FORMAT_VERSION  = 2;
 const TBOT_FEATURE_VERSION = 2;     // muss zu FEATURE_VERSION in training/tz/features.py passen
 const TBOT_INPUTS          = 579;
 const TBOT_ACTIONS         = 313;
+
+/**
+ * Spielweisen der Bots. Jede ist ein eigenes Netz (Einstellung net_files):
+ *   human   core/trombone-net-human.bin  „menschenähnlich“: zweifelt öfter an, auch wenn es sich nicht ganz lohnt – so
+ *           macht es weniger aus, ob man vor einem Bot oder vor einem Menschen sitzt (training/README.md, „Varianten“)
+ *   strong  core/trombone-net.bin        „stark“: spielt allein darauf, möglichst selten zu verlieren
+ * Die Spielweise gilt für alle Bots eines Spiels. Gibt es beide, wählt die Runde vor jedem Spiel mit Bots eine
+ * (Spielaktion 'botstyle', ohne Vorauswahl – wie das Kartenspiel zu dritt). Kommt der erste Bot erst im laufenden
+ * Spiel dazu, wird sie mit dem Vorschlag gewählt (Spielaktion 'propose'); weitere Bots übernehmen sie.
+ */
+const TBOT_STYLES = ['human', 'strong'];
 const TBOT_NAME            = 'TromboneZero';
 
 // ---------------------------------------------------------------------------
@@ -348,7 +359,7 @@ function tbot_net_info(string $file): ?array
         return $cache[$file];
     }
     $cache[$file] = null;
-    $fh = @fopen($file, 'rb');
+    $fh = $file === '' ? false : @fopen($file, 'rb');   // fopen('') wäre ein Fehler statt false
     if (!$fh) {
         return null;
     }
@@ -515,14 +526,47 @@ function tbot_decide(array $s, int $seat, array $net): ?array
 const TBOT_EMOJIS = ['🐸', '🦊', '🐼', '🐨', '🦁', '🐯', '🐮', '🐷', '🐵', '🐔', '🐧', '🦉', '🦆', '🐴', '🦄', '🐝',
                      '🐢', '🐙', '🦀', '🐬', '🐳', '🦔', '🐰', '🐻', '🐭', '🐹', '🐺', '🦝', '🦥', '🦦', '🦩', '🦜'];
 
+/** Die Spielweisen, deren Gewichtsdatei vorhanden ist und zu diesem Code passt – in der Reihenfolge von TBOT_STYLES. */
+function tbot_styles(): array
+{
+    $files = (array)(cfg()['net_files'] ?? []);
+    return array_values(array_filter(TBOT_STYLES, fn($style) => tbot_net_info((string)($files[$style] ?? '')) !== null));
+}
+
+/**
+ * Die für den Tisch (Spielstand $s) gewählte Spielweise – oder die einzige, die es gibt. null: Es ist noch zu
+ * wählen (oder die Datei der gewählten fehlt inzwischen), oder es gibt gar keine brauchbare Gewichtsdatei.
+ */
+function tbot_chosen(array $s): ?string
+{
+    $styles = tbot_styles();
+    return in_array($s['botStyle'] ?? null, $styles, true) ? $s['botStyle'] : (count($styles) === 1 ? $styles[0] : null);
+}
+
+/**
+ * So spielen die Bots an diesem Tisch: die gewählte Spielweise, sonst die erste vorhandene (ohne Wahl spielt ein
+ * Bot nur mit, wenn eine Gewichtsdatei mitten im Spiel verschwunden ist). null: Es gibt keine brauchbare Datei.
+ */
+function tbot_style(array $s): ?string
+{
+    return tbot_chosen($s) ?? (tbot_styles()[0] ?? null);
+}
+
+/** Gewichtsdatei, mit der die Bots dieses Tisches spielen – oder null. */
+function tbot_net_file(array $s): ?string
+{
+    $style = tbot_style($s);
+    return $style === null ? null : (string)cfg()['net_files'][$style];
+}
+
 /**
  * Wie viele Bots bietet diese Instanz pro Tisch an? 0 = keine: ausgeschaltet (Einstellungen bots, max_bots)
- * oder die Gewichtsdatei fehlt bzw. passt nicht zu diesem Code.
+ * oder keine Gewichtsdatei ist vorhanden und passt zu diesem Code.
  */
 function tbot_offered(): int
 {
     $c = cfg();
-    return !empty($c['bots']) && tbot_net_info((string)($c['net_file'] ?? '')) !== null ? (int)($c['max_bots'] ?? 0) : 0;
+    return !empty($c['bots']) && tbot_styles() ? (int)($c['max_bots'] ?? 0) : 0;
 }
 
 /**
@@ -613,7 +657,7 @@ function tbot_schedule(array &$room): void
 function tbot_due(array $s): bool
 {
     return tbot_turn($s) !== null && isset($s['botDue']) && tbot_now() >= $s['botDue']
-        && tbot_net_info((string)(cfg()['net_file'] ?? '')) !== null;
+        && tbot_net_file($s) !== null;
 }
 
 /**
@@ -663,7 +707,7 @@ function tbot_move(array &$room): bool
     }
     $move = null;
     try {
-        $net = tbot_net((string)cfg()['net_file']);
+        $net = tbot_net((string)tbot_net_file($s));
         $move = $net ? tbot_decide($s, $seat, $net) : null;
     } catch (\Throwable $e) {
         $move = null;

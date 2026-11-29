@@ -119,7 +119,7 @@ async function startServer() {
             // a: alle Spiele (auch das Zahlenkampfspiel, das standardmäßig aus ist); b: Voreinstellung
             // a bietet Trombone-Bots an (Testnetz, kurze Denkpause – beides setzt nur router.php); b hat keine Gewichtsdatei
             a: { ...common, lobby: true, data_dir: `${tmpDir}/a`, contact_url: 'mailto:test@example.org',
-                 net_file: `${tmpDir}/trombone-net.bin`, bot_delay: [300, 700],
+                 net_files: { human: `${tmpDir}/trombone-net.bin`, strong: `${tmpDir}/trombone-net.bin` }, bot_delay: [300, 700],
                  games: ['trombone', 'werbinich', 'handbrain', 'connect4', 'zahlenkampf', 'konferenz'],
                  favicon: 'https://example.org/logo.png',
                  footer_links: { de: { Impressum: 'https://example.org/impressum' }, en: { 'Legal notice': 'https://example.org/legal' } } },
@@ -877,7 +877,11 @@ defineSuite('trombone-bot', async (browser, players) => {
     step('add two bots; spectators see them but cannot change them');
     await A.click('.tb .tb-addbot', 'Bot hinzufügen');
     await A.waitFor(() => document.querySelectorAll('.tb-players .bot-badge').length === 1);
-    await check((await A.text('.tb')).includes('Spiel starten (1 Person + 1 Bot)'), 'start button counts people and bots', [A]);
+    await check((await A.text('.tb')).includes('Erst Spielweise der Bots wählen'), 'with bots the way they play must be chosen first', [A]);
+    await check(await A.page.evaluate(() => document.querySelectorAll('.tb-botstyle .tb-chip').length === 2 && !document.querySelector('.tb-botstyle .tb-chip.on')),
+        'two ways of playing, none preselected', [A]);
+    await A.click('.tb-botstyle .tb-chip', 'menschenähnlich');
+    await A.waitText('Spiel starten (1 Person + 1 Bot)');
     await A.click('.tb .tb-addbot', 'Bot hinzufügen');
     await A.waitFor(() => document.querySelectorAll('.tb-players .bot-badge').length === 2);
     await B.goto(url);
@@ -909,12 +913,21 @@ defineSuite('trombone-bot', async (browser, players) => {
     await check(!A.dialogs.some(d => /^confirm/.test(d)), 'removing a bot before the start needs no confirmation', [A]);
     await B.click('.tb .tb-addbot', 'Bot hinzufügen');
     await all(players, p => p.waitFor(() => document.querySelectorAll('.tb-players .bot-badge').length === 2));
+
+    step('how the bots play: everyone seated can change it');
+    const styleOn = () => [...document.querySelectorAll('.tb-botstyle .tb-chip')].map(c => c.textContent + (c.classList.contains('on') ? '*' : '')).join();
+    for (const p of players) await check(await p.page.evaluate(styleOn) === 'menschenähnlich*,stark', `${p.name} sees both ways of playing, “menschenähnlich” chosen`, [p]);
+    await B.click('.tb-botstyle .tb-chip', 'stark');
+    await all(players, p => p.waitFor(() => (document.querySelector('.tb-botstyle .tb-chip.on') || {}).textContent === 'stark'));
+    await check((await A.text('.tb-botstyle')).includes('zweifeln daher selten an'), 'the explanation follows the choice', [A]);
+    await A.checkNoHScroll('trombone lobby with bot style (mobile)');
     await snap([A, B], 'bot-lobby');
 
     step('start; play until the round is revealed (bots move by themselves)');
     await A.click('.tb .btn.primary', 'Spiel starten (2 Personen + 2 Bots)');
     await all(players, p => p.waitText('Runde 1'));
     for (const p of players) await check(await badges(p, '.tb-side .tb-players') === 2, `${p.name}: player list of the game shows two badges`, [p]);
+    await check((await A.text('.tb-info')).includes('Bots spielen stark'), 'the game shows how the bots play', [A]);
 
     step('propose a new bot during the game; the other human declines');
     await A.click('.tb .btn', '+ Person aufnehmen');
@@ -1042,11 +1055,44 @@ defineSuite('trombone-bot', async (browser, players) => {
     await all(players, p => p.waitText('Wer spielt mit?'));
     for (const p of players) await check(await badges(p, '.tb-players') === 2, `${p.name}: both bots are still seated`, [p]);
 
+    step('the choice is made anew before every game');
+    for (const p of players) await check(await p.page.evaluate(() => !document.querySelector('.tb-botstyle .tb-chip.on')), `${p.name}: nothing is chosen for the next game`, [p]);
+    await check((await A.text('.tb')).includes('Erst Spielweise der Bots wählen'), 'the start button asks for the choice again', [A]);
+
+    step('first bot joins a running game: the proposal asks how the bots play');
+    for (let i = 0; i < 2; i++) {
+        await A.click('.tb-players .tb-remove[title="Bot entfernen"]');
+        await all(players, p => p.waitFor(k => document.querySelectorAll('.tb-players .bot-badge').length === k, 1 - i));
+    }
+    await A.click('.tb .btn.primary', 'Spiel starten (2 Personen)');
+    await all(players, p => p.waitText('Runde 1'));
+    await check(!(await A.text('.tb-info')).includes('Bots spielen'), 'without bots the game says nothing about them', [A]);
+    await A.click('.tb .btn', '+ Person aufnehmen');
+    await check(!(await A.exists('.tb-addstyle')), 'no question before a bot is picked', [A]);
+    await A.click('.tb-add .tb-newbot');
+    await A.click('.tb-add .tb-rankbtn', '1', { exact: true });
+    await check(await A.page.evaluate(() => document.querySelectorAll('.tb-addstyle .tb-chip').length === 2 && document.querySelector('.tb-add .btn.primary').disabled),
+        'picking a bot asks for the way of playing; proposing waits for it', [A]);
+    await A.click('.tb-addstyle .tb-chip', 'stark');
+    await snap([A], 'bot-add-style');
+    await A.click('.tb-add .btn.primary', 'neuen Bot mit 1 vorschlagen');
+    await B.waitText('Anna möchte');
+    await check((await B.text('.tb-proposal')).includes('(stark)'), 'the proposal names the way of playing', [B]);
+    await B.click('.tb-vote .btn.primary', 'Zustimmen');
+    await all(players, p => p.waitText('wurde aufgenommen.'));
+    await all(players, p => p.waitFor(() => document.querySelector('.tb-info').textContent.includes('Bots spielen stark')));
+    await A.click('.tb .btn', '+ Person aufnehmen');
+    await A.click('.tb-add .tb-newbot');
+    await check(!(await A.exists('.tb-addstyle')), 'a further bot takes over the way of playing: no question', [A]);
+    await A.click('.tb-add .link', 'schließen');
+    await A.click('.tb-extras .link', 'Spiel abbrechen');
+    await all(players, p => p.waitText('Wer spielt mit?'));
+
     step('instance without weight file: no bots offered');
     await A.goto(`${BASE}/b/`);
     await A.createTable('Trombone');
     await A.waitText('Wer spielt mit?');
-    await check(!(await A.exists('.tb-addbot')), 'no “Bot hinzufügen” without a weight file', [A]);
+    await check(!(await A.exists('.tb-addbot')) && !(await A.exists('.tb-botstyle')), 'no “Bot hinzufügen” and no choice without a weight file', [A]);
 });
 
 // --- Wer bin ich? ----------------------------------------------------------------
@@ -1618,7 +1664,10 @@ defineSuite('english', async (browser, players) => {
     await E.goto(urls.trombone);
     await E.click('.tb .tb-addbot', 'Add bot');
     await E.waitFor(() => !!document.querySelector('.tb-players .bot-badge'));
-    await check((await E.text('.tb')).includes('Start game (1 player + 1 bot)'), 'English start button counts people and bots', [E]);
+    await check((await E.text('.tb')).includes('Choose how the bots play first'), 'English: the way the bots play must be chosen first', [E]);
+    await E.click('.tb-botstyle .tb-chip', 'human-like');
+    await E.waitText('Start game (1 player + 1 bot)');
+    await check((await E.text('.tb-botstyle')).includes('Challenge about as often as people do.'), 'English explanation of the choice', [E]);
     await leaks(E, 'trombone lobby with a bot');
     await E.click('.tb-players .tb-remove[title="Remove bot"]');
     await E.waitFor(() => !document.querySelector('.tb-players .bot-badge'));

@@ -114,7 +114,7 @@ form:
         .bots:
           type: toggle
           label: Trombone bots
-          help: 'Offer bots (TromboneZero) at Trombone tables. They are computed on this server; needs the weight file `core/trombone-net.bin`.'
+          help: 'Offer bots (TromboneZero) at Trombone tables. They are computed on this server; needs a weight file `core/trombone-net*.bin`.'
           highlight: 1
           default: 1
           options:

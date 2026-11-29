@@ -40,6 +40,7 @@ function tb_init(): array
         'proposalResult' => null,      // {name, accepted, by} – zuletzt entschiedener Vorschlag
         'cred'    => [],               // seat => Glaubwürdigkeitszähler dieses Spiels, siehe tb_cred_update()
         'beforeBot' => [],             // Token => Zahl der Spiele an diesem Tisch direkt vor einem Bot, siehe tb_seat_order()
+        'botStyle' => null,            // Spielweise der Bots in diesem Spiel (TBOT_STYLES); null = noch nicht gewählt, siehe tbot_chosen()
     ];
 }
 
@@ -191,6 +192,12 @@ function tb_seat_order(array $seated, array $before): array
 }
 
 /** Spielt in der laufenden Runde mit (nicht raus, nicht erst beim nächsten Austeilen dabei). */
+/** Spielt gerade ein Bot mit (auch einer, der erst mit der nächsten Runde einsteigt)? */
+function tb_bots_playing(array $s): bool
+{
+    return (bool)array_filter($s['players'], fn($p) => !empty($p['bot']) && empty($p['out']));
+}
+
 function tb_is_active(array $p): bool
 {
     return !$p['out'] && empty($p['joining']);
@@ -350,6 +357,9 @@ function tb_check_proposal(array &$room): void
         $s['proposalResult'] = ['round' => $s['round'], 'name' => $prop['name'], 'accepted' => false, 'by' => null] + $bot;
         return;
     }
+    if (isset($prop['style']) && !empty($seated['bot'])) {
+        $s['botStyle'] = $prop['style'];   // mit dem Vorschlag gewählt: Vorher spielte kein Bot mit
+    }
     // Ein Bot, der aus dem Spiel genommen wurde und noch am Tisch sitzt, bleibt beim Wiederaufnehmen ein Bot
     $entry = ['seat' => $prop['seat'], 'name' => $seated['name'], 'token' => $seated['token'],
               'cards' => $prop['cards'], 'out' => false, 'joining' => true] + (!empty($seated['bot']) ? ['bot' => true] : []);
@@ -423,6 +433,10 @@ function tb_act(array &$room, int $seat, string $token, string $op, array $in): 
             if ($bots && tbot_offered() === 0) {
                 fail('Die Bots können hier gerade nicht mitspielen – bitte zuerst entfernen', 409);
             }
+            // Gibt es mehrere Spielweisen, wählt die Runde vorher eine (Aktion 'botstyle')
+            if ($bots && tbot_chosen($s) === null) {
+                fail('Bitte wählen, wie die Bots spielen sollen');
+            }
             // Hat sich inzwischen jemand hingesetzt/ist aufgestanden? Dann erst neu prüfen lassen
             // (sonst könnte z. B. ein 3er-Spiel ohne Deckwahl mit dem 2er-Deck starten).
             if (($in['players'] ?? null) !== count($seated)) {
@@ -449,7 +463,9 @@ function tb_act(array &$room, int $seat, string $token, string $op, array $in): 
             foreach ($known as $token => $count) {
                 $before[$token] = (int)$count;
             }
+            $style = $bots ? tbot_chosen($s) : null;   // vor jedem Spiel neu gewählt; ohne Bots gibt es keine
             $s = tb_init();
+            $s['botStyle'] = $style;
             $s['deck'] = $resolved;
             // Reihenfolge bei jedem Spiel neu auslosen (nicht nach Sitzplätzen); wer vorne steht, beginnt
             $seated = tb_seat_order($seated, $before);
@@ -625,11 +641,20 @@ function tb_act(array &$room, int $seat, string $token, string $op, array $in): 
             if ($s['deck'] === '32' && $count >= 5) {
                 fail('Mit 32 Karten können höchstens 5 Personen mitspielen');
             }
+            // Ein Bot übernimmt die Spielweise der Bots, die schon mitspielen. Spielt keiner mit und gibt es mehrere
+            // Spielweisen, wird sie mit dem Vorschlag gewählt – und gilt, sobald alle zugestimmt haben
+            $style = [];
+            if (!empty($room['seats'][$target]['bot']) && !tb_bots_playing($s) && count(tbot_styles()) > 1) {
+                if (!in_array($in['style'] ?? null, tbot_styles(), true)) {
+                    fail('Bitte wählen, wie die Bots spielen sollen');
+                }
+                $style = ['style' => $in['style']];
+            }
             $s['proposal'] = [
                 'seat' => $target, 'name' => $room['seats'][$target]['name'],
                 'token' => $room['seats'][$target]['token'],   // nur genau diese Person wird aufgenommen
                 'cards' => $cards, 'by' => $seat, 'yes' => [$seat],
-            ] + (!empty($room['seats'][$target]['bot']) ? ['bot' => true] : []);
+            ] + (!empty($room['seats'][$target]['bot']) ? ['bot' => true] : []) + $style;
             $s['proposalResult'] = null;
             tb_check_proposal($room);
             return;
@@ -670,6 +695,18 @@ function tb_act(array &$room, int $seat, string $token, string $op, array $in): 
                 fail('Ungültiges Kartenspiel');
             }
             $s['deck'] = $deck;
+            return;
+
+        case 'botstyle':
+            // Spielweise der Bots vor dem Start – gilt für alle Bots in diesem Spiel; vor jedem Spiel neu zu wählen
+            if ($s['phase'] !== 'lobby' && $s['phase'] !== 'over') {
+                fail('Das Spiel läuft schon');
+            }
+            $style = $in['style'] ?? null;
+            if (!in_array($style, tbot_styles(), true)) {
+                fail('Diese Spielweise gibt es hier nicht');
+            }
+            $s['botStyle'] = $style;
             return;
 
         case 'lobby':
