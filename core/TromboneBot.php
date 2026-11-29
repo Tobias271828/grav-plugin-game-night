@@ -31,7 +31,7 @@ const TBOT_ACTIONS         = 313;
 
 /**
  * Spielweisen der Bots. Jede ist ein eigenes Netz (Einstellung net_files):
- *   human   core/trombone-net-human.bin  „menschenähnlich“: zweifelt öfter an, auch wenn es sich nicht ganz lohnt – so
+ *   human   core/trombone-net-human.bin  „menschlicher“: zweifelt öfter an, auch wenn es sich nicht ganz lohnt – so
  *           macht es weniger aus, ob man vor einem Bot oder vor einem Menschen sitzt (training/README.md, „Varianten“)
  *   strong  core/trombone-net.bin        „stark“: spielt allein darauf, möglichst selten zu verlieren
  * Die Spielweise gilt für alle Bots eines Spiels. Gibt es beide, wählt die Runde vor jedem Spiel mit Bots eine

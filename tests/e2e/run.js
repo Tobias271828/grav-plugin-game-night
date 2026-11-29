@@ -880,7 +880,7 @@ defineSuite('trombone-bot', async (browser, players) => {
     await check((await A.text('.tb')).includes('Erst Spielweise der Bots wählen'), 'with bots the way they play must be chosen first', [A]);
     await check(await A.page.evaluate(() => document.querySelectorAll('.tb-botstyle .tb-chip').length === 2 && !document.querySelector('.tb-botstyle .tb-chip.on')),
         'two ways of playing, none preselected', [A]);
-    await A.click('.tb-botstyle .tb-chip', 'menschenähnlich');
+    await A.click('.tb-botstyle .tb-chip', 'menschlicher');
     await A.waitText('Spiel starten (1 Person + 1 Bot)');
     await A.click('.tb .tb-addbot', 'Bot hinzufügen');
     await A.waitFor(() => document.querySelectorAll('.tb-players .bot-badge').length === 2);
@@ -916,7 +916,7 @@ defineSuite('trombone-bot', async (browser, players) => {
 
     step('how the bots play: everyone seated can change it');
     const styleOn = () => [...document.querySelectorAll('.tb-botstyle .tb-chip')].map(c => c.textContent + (c.classList.contains('on') ? '*' : '')).join();
-    for (const p of players) await check(await p.page.evaluate(styleOn) === 'menschenähnlich*,stark', `${p.name} sees both ways of playing, “menschenähnlich” chosen`, [p]);
+    for (const p of players) await check(await p.page.evaluate(styleOn) === 'menschlicher*,stark', `${p.name} sees both ways of playing, “menschlicher” chosen`, [p]);
     await B.click('.tb-botstyle .tb-chip', 'stark');
     await all(players, p => p.waitFor(() => (document.querySelector('.tb-botstyle .tb-chip.on') || {}).textContent === 'stark'));
     await check((await A.text('.tb-botstyle')).includes('zweifeln daher selten an'), 'the explanation follows the choice', [A]);

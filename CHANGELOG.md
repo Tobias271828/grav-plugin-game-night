@@ -1,8 +1,8 @@
 # v1.3.1
-## (unreleased)
+## 2026-11-29
 
 1. [](#new)
-    * Trombone bots in two ways of playing, chosen at the table before every game (or when the first bot joins a running game): “human-like” (new) challenges about as often as people do, so it matters much less whether you sit before a bot or before a person; “strong” is the bot of 1.3.0, which plays only to lose as rarely as possible. Each is a network of its own (`core/trombone-net-human.bin`, `core/trombone-net.bin`); if one file is missing, the bots play with the other
+    * Trombone bots can now play in two ways, chosen at the table before every game (or when the first bot joins a running game). New is “human-like”: these bots challenge about as often as people do, so it matters much less whether you sit before a bot or before a person. “Strong” remains the strongest bot and is unchanged: it plays only to lose as rarely as possible. Each is a network of its own (`core/trombone-net-human.bin`, `core/trombone-net.bin`); if one file is missing, the bots play with the other
 2. [](#improved)
     * Trombone with bots: the playing order is drawn so that the seat matters as little as possible. The smaller group (bots or humans) never sits next to each other; with at least as many bots as humans every human plays between two bots. With fewer bots than humans the table remembers who played directly before a bot and gives that seat to those who had it least often
 

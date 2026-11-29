@@ -99,7 +99,7 @@ Ein Netz, das auf anderen Regeln oder Merkmalen trainiert wurde, spielt auf dem 
   es nicht mit völlig zufälligen Geboten beginnt. Mit `--set bc_iters=0` beginnt es wirklich bei null; das
   funktioniert auch, braucht aber am Anfang deutlich mehr Züge.
 
-## Varianten: „stark“ und „menschenähnlich“
+## Varianten: „stark“ und „menschlicher“
 
 Das ausgelieferte Netz zweifelt Menschen selten an, dafür fast immer zu Recht. Wer direkt vor einem Bot sitzt,
 verliert deshalb seltener als jemand, der vor einem Menschen sitzt. Das Spiel gleicht das über die Sitzordnung
@@ -121,7 +121,7 @@ aus (`tb_seat_order` in `core/Trombone.php`). Am Bot selbst lässt es sich nur m
 
   Mit 1 halbiert sich die Lücke, ohne dass der Bot am gemischten Tisch öfter verliert; gegen starke Gegner wird
   er aber ausnutzbar. Die Rechner-Bots sind nur eine Annahme darüber, wie Menschen spielen.
-- **Der Lauf für „menschenähnlich“** ist ein Nachtraining des fertigen Netzes, kein neuer Lauf von vorn – der Effekt
+- **Der Lauf für „menschlicher“** ist ein Nachtraining des fertigen Netzes, kein neuer Lauf von vorn – der Effekt
   war im Test nach 10 Mio. Zügen fast ganz da. `menschlich.json` enthält die Einstellungen des langen Laufs von
   `runs/t0` (Ergebnis der Suche), dazu `init_from`, `catch_bonus=1`, eine Lernrate, die beim Endwert jenes
   Laufs beginnt, und dessen letztes Entropie-Gewicht:
@@ -137,7 +137,7 @@ aus (`tb_seat_order` in `core/Trombone.php`). Am Bot selbst lässt es sich nur m
   6 mit 1, 5 mit 2); am gemischten Tisch verliert der Bot so selten wie zuvor (0,53). Allein unter ausgelieferten
   Netzen 1,24, Angreifer 0,81 statt 0,86; gegen die Stile „glaeubig“ und „erstbluff“ etwa 1,0 statt 0,78 und 0,65.
 - **Auf dem Server** liegen beide Netze, die Runde wählt vor dem Start ohne Vorauswahl (`TBOT_STYLES` in `core/TromboneBot.php`):
-  `core/trombone-net-human.bin` („menschenähnlich“, aus `runs/t1`) und `core/trombone-net.bin` („stark“,
+  `core/trombone-net-human.bin` („menschlicher“, aus `runs/t1`) und `core/trombone-net.bin` („stark“,
   aus `runs/t0`).
 
 ## Messgrößen

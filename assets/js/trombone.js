@@ -91,7 +91,7 @@
     const rich = text => String(text).split(BOT_MARK).flatMap((part, i) => (i ? [botBadge(), part] : [part]));
 
     // Spielweisen der Bots (Kennungen vom Server, siehe TBOT_STYLES in TromboneBot.php)
-    const styleName = style => (style === 'strong' ? t('stark', 'strong') : t('menschenähnlich', 'human-like'));
+    const styleName = style => (style === 'strong' ? t('stark', 'strong') : t('menschlicher', 'human-like'));
 
     // lokaler Zustand des Gebots-Baukastens; wird bei jedem neuen Gebot zurückgesetzt
     let comp = { key: '', cat: null, a: null, b: null, busy: false };
@@ -152,7 +152,7 @@
             berechnet, solange jemand den Tisch geöffnet hat; dabei verlassen keine Daten den Server. Bots bieten und zweifeln an, stimmen aber nie ab.
             Mit Bots am Tisch wird die Reihenfolge so ausgelost, dass der Platz möglichst wenig ausmacht: Die kleinere Gruppe (Bots oder Menschen)
             sitzt nie nebeneinander, und bei weniger Bots als Menschen wechselt von Spiel zu Spiel, wer direkt vor einem Bot an der Reihe ist.
-            Vor dem Start wählt ihr, wie die Bots des Tisches spielen: <b>menschenähnlich</b> – sie zweifeln etwa so oft an wie Menschen,
+            Vor dem Start wählt ihr, wie die Bots des Tisches spielen: <b>menschlicher</b> – sie zweifeln etwa so oft an wie Menschen,
             dadurch macht es weniger aus, ob man vor einem Bot oder vor einem Menschen sitzt – oder <b>stark</b> – sie spielen allein darauf,
             möglichst selten zu verlieren, und zweifeln selten an, dann aber meist zu Recht.</p>`,
 
