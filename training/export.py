@@ -3,6 +3,7 @@
   python export.py runs/name/net_00500.pt                 schreibt ../core/trombone-net.bin
   python export.py runs/name/net_00500.pt --out datei.bin
   python export.py … --ema --temperature 0.6             gemittelte Gewichte, weniger Zufall beim Spielen
+  python export.py A.pt --blend B.pt 0.7                  Mischung: 30 % der Gewichte von A, 70 % von B (siehe README)
   python export.py … --no-php                             ohne den Abgleich mit PHP (wenn kein php installiert ist)
 
 Geprüft wird: Die Datei lässt sich wieder lesen, numpy rechnet wie PyTorch, und PHP (tests/bot-test.php)
@@ -36,11 +37,25 @@ def main():
     ap.add_argument("--temperature", type=float, default=1.0,
                     help="Temperatur beim Spielen: unter 1 wählt der Bot seine bevorzugten Züge häufiger. Wird in die "
                          "letzte Schicht eingerechnet (Gewichte und Schwellen durch T), der Server braucht nichts dafür")
+    ap.add_argument("--blend", nargs=2, metavar=("NETZ2", "ANTEIL"),
+                    help="Gewichte mischen: (1 − ANTEIL) · NETZ + ANTEIL · NETZ2. Nur sinnvoll, wenn NETZ2 ein "
+                         "Nachtraining von NETZ ist (oder umgekehrt) – z. B. „stark“ und „menschlicher“")
     args = ap.parse_args()
     assert 0.05 <= args.temperature <= 2, "Temperatur zwischen 0,05 und 2"
 
     net = ev.load_net(args.net, ema=args.ema)
     cfg = net.cfg
+    blend = None
+    if args.blend:
+        other, share = ev.load_net(args.blend[0], ema=args.ema), float(args.blend[1])
+        assert 0 <= share <= 1, "Anteil zwischen 0 und 1"
+        assert (other.cfg["hidden"], other.cfg["cred_mu"], other.cfg["cred_k"]) == (cfg["hidden"], cfg["cred_mu"], cfg["cred_k"]), \
+            "Die Netze passen nicht zusammen (Größe oder Vorwerte der Glaubwürdigkeit)"
+        with torch.no_grad():
+            for a, b in zip(net.parameters(), other.parameters()):
+                a.mul_(1 - share).add_(b, alpha=share)
+        blend = {"net": os.path.basename(os.path.dirname(os.path.abspath(args.blend[0]))) + "/" + os.path.basename(args.blend[0]),
+                 "share": share, "catch_bonus": other.cfg.get("catch_bonus", 0.0)}
     meta = {
         "name": "TromboneZero", "short": "T0", "exported": datetime.date.today().isoformat(),
         "steps": int(net.steps), "hidden": list(cfg["hidden"]), "feature_version": FEATURE_VERSION,
@@ -48,6 +63,8 @@ def main():
         "temperature": args.temperature, "ema": args.ema,
         "source": os.path.basename(os.path.dirname(os.path.abspath(args.net))) + "/" + os.path.basename(args.net),
     }
+    if blend:
+        meta["blend"] = blend
     with torch.no_grad():       # Temperatur einrechnen: Logits / T = (W / T) · h + b / T
         net.pi.weight.div_(args.temperature)
         net.pi.bias.div_(args.temperature)

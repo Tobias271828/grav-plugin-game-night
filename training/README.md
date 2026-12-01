@@ -136,6 +136,22 @@ aus (`tb_seat_order` in `core/Trombone.php`). Am Bot selbst lässt es sich nur m
 - **Ergebnis** (`runs/t1`, 500 Mio. Züge): Lücke 0,20 / 0,28 / 0,21 statt 0,48 / 0,62 / 0,66 (4 Personen mit 1 Bot,
   6 mit 1, 5 mit 2); am gemischten Tisch verliert der Bot so selten wie zuvor (0,53). Allein unter ausgelieferten
   Netzen 1,24, Angreifer 0,81 statt 0,86; gegen die Stile „glaeubig“ und „erstbluff“ etwa 1,0 statt 0,78 und 0,65.
+- **Stufenlos dazwischen, ohne Training:** `export.py A.pt --blend B.pt ANTEIL` mischt die Gewichte zweier Netze.
+  Das geht, weil „menschlicher“ ein Nachtraining von „stark“ ist. Gemessen (4 Personen, davon 1 Bot; Anteil =
+  Gewicht von „menschlicher“):
+
+  | Anteil | Lücke | Bot am gemischten Tisch | allein unter „stark“ | Bot zweifelt „Menschen“ an (trifft) |
+  | --- | --- | --- | --- | --- |
+  | 0 („stark“) | 0,48 | 0,53 | 1,00 | 7 % (73 %) |
+  | 0,4 | 0,40 | 0,48 | 1,05 | 10 % (69 %) |
+  | 0,6 | 0,33 | 0,48 | 1,09 | 11 % (66 %) |
+  | 0,8 | 0,28 | 0,49 | 1,15 | 13 % (63 %) |
+  | 1 („menschlicher“) | 0,20 | 0,53 | 1,24 | 15 % (60 %) |
+
+  ```sh
+  python export.py runs/t0/training/net_28670.pt --blend runs/t1/training/net_05087.pt 0.7 \
+                   --temperature 0.5 --out ../core/trombone-net-human.bin
+  ```
 - **Auf dem Server** liegen beide Netze, die Runde wählt vor dem Start ohne Vorauswahl (`TBOT_STYLES` in `core/TromboneBot.php`):
   `core/trombone-net-human.bin` („menschlicher“, aus `runs/t1`) und `core/trombone-net.bin` („stark“,
   aus `runs/t0`).
