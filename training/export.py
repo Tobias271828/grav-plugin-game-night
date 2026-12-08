@@ -108,7 +108,7 @@ def main():
             turns, max_x, max_p = turns + t, max(max_x, dx), max(max_p, dp)
         assert turns > 500
         print(f"PHP-Abgleich: {turns} Züge, größte Abweichung Merkmale {max_x:.1e}, Verteilung {max_p:.1e} (erlaubt 1e-4)")
-    print("Fertig. Danach: php tests/bot-test.php && php tests/api-test.php && php tools/server-check.php")
+    print("Fertig. Danach: php tests/bot-test.php && php tests/api-test.php")
 
 
 if __name__ == "__main__":

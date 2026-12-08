@@ -309,7 +309,7 @@ class Pipeline:
         elif self.a.out:
             self.say("  Die Datei liegt nicht in core/: Der Server spielt weiter mit dem bisherigen Netz.")
         else:
-            self.say("  Danach: Browsertests (tests/e2e/README.md), tools/server-check.php auf dem Webspace, am Tisch "
+            self.say("  Danach: Browsertests (tests/e2e/README.md), am Tisch "
                      "ausprobieren, core/trombone-net.bin committen.")
 
 
