@@ -92,8 +92,8 @@ Bots play differently from people – above all the strong ones, which challenge
 the seat next to a bot is not the same as the seat next to a person. The playing order is therefore drawn so that the
 smaller group (bots or humans) never sits next to each other: with at least as many bots as humans every human plays
 between two bots. With fewer bots than humans the table remembers who played directly before a bot and gives that
-seat to those who had it least often. With human-like bots the difference between the seats is less than half as
-large (measured with simulated players, see `training/README.md`).
+seat to those who had it least often. With “medium” bots the difference between the seats is about half to two
+thirds as large as with “strong” ones (measured with simulated players, see `training/README.md`).
 
 The network is trained locally, without any human games, with the code in `training/` (see `training/README.md`;
 not part of the release packages). Replacing the network means replacing the weight file.

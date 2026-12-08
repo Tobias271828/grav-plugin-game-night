@@ -3,7 +3,7 @@
 Hier entsteht das Netz des Trombone-Bots „TromboneZero“ (T0). Trainiert wird lokal in Python auf der CPU,
 ausschließlich durch Spiele des Netzes gegen sich selbst, gegen ältere und leicht veränderte Fassungen von
 sich und gegen mathematische Rechner-Bots – ohne menschliche Spiele. Der Server bekommt nur die fertigen
-Gewichtsdateien `core/trombone-net.bin` und `core/trombone-net-human.bin` (siehe „Varianten“). Dieser Ordner gehört
+Gewichtsdateien `core/trombone-net*.bin` (siehe „Varianten“). Dieser Ordner gehört
 nicht in die Release-Pakete.
 
 ## Bauplan
