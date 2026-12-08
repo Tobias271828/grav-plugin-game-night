@@ -17,7 +17,7 @@ if (preg_match('#^/([a-z0-9_-]+)/api$#', $path, $m) && isset($conf['instances'][
     $config = GameNight\instance_config($settings, $settings['data_dir'], $conf['state_dir']);
     // nur in den Tests einstellbar: Gewichtsdatei und Denkpause [von, bis] des Trombone-Bots
     if (isset($settings['net_file'])) {
-        $settings += ['net_files' => [GameNight\TBOT_STYLES[0] => $settings['net_file']]];
+        $settings += ['net_files' => ['medium' => $settings['net_file']]];
     }
     $config = array_intersect_key($settings, ['net_files' => 1, 'bot_delay' => 1]) + $config;
     GameNight\run($config);

@@ -77,14 +77,16 @@ after a short thinking time.
 
 Before every game with bots the table chooses how they play (there is no preselection). If the first bot joins
 during a game, the choice is part of the proposal; further bots play like the ones already in the game. Each way
-of playing is a network of its own:
+of playing has its weight file:
 
-- **human-like** (`core/trombone-net-human.bin`): challenges about as often as people do, also where it
+- **easy** (`core/trombone-net-easy.bin`): plays like someone who is just learning the game. It mostly bids what
+  it holds (a pair or more right away), rarely bluffs and challenges a bit too often – an opponent for beginners.
+- **medium** (`core/trombone-net-medium.bin`): challenges about as often as people do, also where it
   does not quite pay off. A pleasant opponent for a mixed table.
 - **strong** (`core/trombone-net.bin`): plays only to lose as rarely as possible. It challenges rarely but mostly with
   good reason, and is harder to exploit – the one to play against if you want to know how good you are.
 
-If one of the two files is missing, the bots play with the other one and there is nothing to choose.
+A way of playing whose file is missing is not offered; if only one is left, there is nothing to choose.
 
 Bots play differently from people – above all the strong ones, which challenge more rarely but more accurately – so
 the seat next to a bot is not the same as the seat next to a person. The playing order is therefore drawn so that the

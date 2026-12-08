@@ -1,3 +1,13 @@
+# v1.4.0
+## 2026-12-09
+
+1. [](#new)
+    * Trombone bots now play in three ways: “easy”, “medium” and “strong”. “Medium” replaces “human-like”; “easy” plays like a beginner: it mostly bids what it holds, rarely bluffs and challenges a bit too often. Weight files: `core/trombone-net-easy.bin`, `core/trombone-net-medium.bin` (new; `core/trombone-net-human.bin` is no longer used) and `core/trombone-net.bin`
+2. [](#improved)
+    * “Medium” and “strong” are new networks that were additionally trained against opponents specialised in beating them, so they are harder to exploit
+    * Bots answer faster: of a weight file only the parts needed for the move are unpacked (new file format 3; older weight files are no longer read)
+    * Trombone: the list of players (and the revealed hands) starts with yourself, followed by the others in playing order, instead of with whoever opened the first round
+
 # v1.3.1
 ## 2026-11-29
 

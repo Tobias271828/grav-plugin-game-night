@@ -34,11 +34,11 @@
 
     const rankLabel = r => FACE[r] || String(r);
     // Deutscher Genitiv von Namen: „Annas“, aber „Tobias’“, „Max’“, „Fritz’“
-    const cap = s => s.charAt(0).toUpperCase() + s.slice(1);   // „Ein König“ am Anfang
     const genitive = name => name + (/(s|ß|x|z|ce)$/i.test(name) ? '’' : 's');
     const ranksOf = deck => (deck === '32' ? [7, 8, 9, 10, 11, 12, 13, 14] : [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
 
-    // „3 7er und 2 Asse“ / „three 7s and two aces“
+    // „3 7er und 2 Asse“ / „three 7s and two aces“. Ansagen beginnen immer klein („eine 2“, „a 2“): Ein großes „A 2“
+    // ließe sich als zwei Asse lesen
     function many(n, r) {
         if (LANG === 'en') {
             const words = ['', 'one', 'two', 'three', 'four', 'five', 'six'];
@@ -91,7 +91,14 @@
     const rich = text => String(text).split(BOT_MARK).flatMap((part, i) => (i ? [botBadge(), part] : [part]));
 
     // Spielweisen der Bots (Kennungen vom Server, siehe TBOT_STYLES in TromboneBot.php)
-    const styleName = style => (style === 'strong' ? t('stark', 'strong') : t('menschlicher', 'human-like'));
+    const styleName = style => (style === 'strong' ? t('stark', 'strong') : style === 'easy' ? t('einfach', 'easy') : t('mittel', 'medium'));
+    const styleInfo = style => (style === 'strong'
+        ? t('Eigens auf Stärke trainiert: Spielen allein darauf, selten zu verlieren, und zweifeln daher selten an.',
+            'Trained for strength alone: play only to lose rarely and therefore challenge rarely.')
+        : style === 'easy'
+        ? t('Spielen wie Anfänger: sagen meist an, was sie haben, und bluffen selten.',
+            'Play like beginners: mostly bid what they hold and rarely bluff.')
+        : t('Zweifeln etwa so oft an wie Menschen.', 'Challenge about as often as people do.'));
 
     // lokaler Zustand des Gebots-Baukastens; wird bei jedem neuen Gebot zurückgesetzt
     let comp = { key: '', cat: null, a: null, b: null, busy: false };
@@ -116,7 +123,7 @@
             Jokers are wild and count as any rank. Six of a kind can only be bid with 52 cards + 2 jokers.</p>
             <p><b>Cards:</b> in the first round everyone gets one card. Whoever loses a round gets one card more in all following rounds.
             Whoever already has six cards and loses a round loses the game.</p>
-            <p><b>Bidding:</b> the winner of the previous round starts (in the first round a random player). Going round in turn (the order is drawn at random when the game starts and shown in the list of players), everyone must bid
+            <p><b>Bidding:</b> the winner of the previous round starts (in the first round a random player). Going round in turn (the order is drawn at random when the game starts; the list of players shows it, starting with yourself), everyone must bid
             something higher. You only see your own cards, but you bet on what is contained in <i>all cards dealt together</i>.
             Instead of bidding higher you can call <b>“Trombone!”</b> to challenge the previous bid. Then all cards are revealed:
             if the bid was wrong, the challenged player loses the round; otherwise the challenger loses.</p>
@@ -130,15 +137,16 @@
             on this server while a player has the table open; no data leaves the server. Bots bid and challenge, but never vote.
             With bots at the table the playing order is drawn so that the seat matters as little as possible: the smaller group (bots or humans)
             never sits next to each other, and with fewer bots than humans it changes from game to game who plays directly before a bot.
-            Before the start you choose how the bots of the table play: <b>human-like</b> – they challenge about as often as people do,
-            so it matters less whether you sit before a bot or before a person – or <b>strong</b> – they play only to lose as rarely as
+            Before the start you choose how the bots of the table play: <b>medium</b> – they challenge about as often as people do,
+            so it matters less whether you sit before a bot or before a person; <b>easy</b> – they play like beginners,
+            mostly bid what they hold and rarely bluff; or <b>strong</b> – they play only to lose as rarely as
             possible and challenge rarely, but then mostly with good reason.</p>`
             : `
             <p><b>Karten:</b> Bei 2 Personen 32 Blatt (7 bis Ass) + 1 Joker, ab 4 Personen 52 Blatt + 2 Joker, bei 3 Personen wird vor dem Start gewählt.
             Joker sind beliebig und zählen als jeder Rang. Ein Sechsling kann nur mit 52 Blatt + 2 Jokern geboten werden.</p>
             <p>In der ersten Runde erhält jede Person eine Karte. Wer eine Runde verliert, bekommt in allen folgenden Runden eine Karte mehr.
             Wer sechs Karten hat und eine Runde verliert, hat das Spiel verloren.</p>
-            <p><b>Bieten:</b> Die Runde beginnt, wer die vorige gewonnen hat (in der ersten Runde jemand Zufälliges). Reihum (die Reihenfolge wird zu Spielbeginn ausgelost und steht in der Liste der Mitspielenden) muss man immer
+            <p><b>Bieten:</b> Die Runde beginnt, wer die vorige gewonnen hat (in der ersten Runde jemand Zufälliges). Reihum (die Reihenfolge wird zu Spielbeginn ausgelost; die Liste der Mitspielenden zeigt sie, bei dir selbst beginnend) muss man immer
             etwas Höheres bieten. Man sieht nur die eigenen Karten, wettet aber auf das, was in <i>allen ausgeteilten Karten zusammen</i> steckt.
             Statt zu erhöhen kann man <b>„Trombone!“</b> rufen und damit die vorige Ansage anzweifeln. Dann werden alle Karten aufgedeckt:
             War die Ansage falsch, verliert die angezweifelte Person die Runde, sonst die zweifelnde.</p>
@@ -152,8 +160,9 @@
             berechnet, solange jemand den Tisch geöffnet hat; dabei verlassen keine Daten den Server. Bots bieten und zweifeln an, stimmen aber nie ab.
             Mit Bots am Tisch wird die Reihenfolge so ausgelost, dass der Platz möglichst wenig ausmacht: Die kleinere Gruppe (Bots oder Menschen)
             sitzt nie nebeneinander, und bei weniger Bots als Menschen wechselt von Spiel zu Spiel, wer direkt vor einem Bot an der Reihe ist.
-            Vor dem Start wählt ihr, wie die Bots des Tisches spielen: <b>menschlicher</b> – sie zweifeln etwa so oft an wie Menschen,
-            dadurch macht es weniger aus, ob man vor einem Bot oder vor einem Menschen sitzt – oder <b>stark</b> – sie spielen allein darauf,
+            Vor dem Start wählt ihr, wie die Bots des Tisches spielen: <b>mittel</b> – sie zweifeln etwa so oft an wie Menschen,
+            dadurch macht es weniger aus, ob man vor einem Bot oder vor einem Menschen sitzt; <b>einfach</b> – sie spielen wie Anfänger,
+            sagen meist an, was sie haben, und bluffen selten; oder <b>stark</b> – sie spielen allein darauf,
             möglichst selten zu verlieren, und zweifeln selten an, dann aber meist zu Recht.</p>`,
 
         // Am Zug ist nur, wer mit diesem Browser wirklich mitspielt (state.meSeat kommt vom Server)
@@ -205,7 +214,6 @@
             const last = state.bids && state.bids.length ? state.bids[state.bids.length - 1] : null;
             const turnSeat = state.turn && state.turn[0];
             const myTurn = ctx.isMyTurn && state.phase === 'bidding';
-            const totalCards = players.filter(p => !p.out && !p.joining).reduce((n, p) => n + p.cards, 0);
 
             // --- Status oben
             let status;
@@ -215,15 +223,16 @@
             } else if (state.phase === 'reveal') {
                 status = h('div', { class: 'tb-status' }, t(`Runde ${state.round} ist vorbei`, `Round ${state.round} is over`));
             } else {
-                status = state.loser !== null && state.loser !== undefined
-                    ? h('div', { class: 'tb-status over' }, rich(t(`${tag(state.loser)} verliert das Spiel!`, `${tag(state.loser)} loses the game!`)))
-                    : h('div', { class: 'tb-status over' }, t('Spiel beendet', 'Game over'));
+                // Eigener Balken, damit sich das Spielende klar vom Rundenende abhebt (rot, wenn man selbst verloren hat)
+                const lost = state.loser !== null && state.loser !== undefined;
+                status = h('div', { class: 'tb-status over' + (lost && state.loser === state.meSeat ? ' lost' : '') },
+                    h('span', { class: 'tb-over-label' }, t('Spiel vorbei', 'Game over')),
+                    lost ? h('span', {}, rich(t(`${tag(state.loser)} verliert das Spiel!`, `${tag(state.loser)} loses the game!`))) : null);
             }
 
+            // Runde und Kartenzahl stehen hier nicht: Wer wie viele Karten hat, zeigt die Liste der Mitspielenden
             const info = h('div', { class: 'tb-info small muted' },
-                t(`Runde ${state.round}`, `Round ${state.round}`), ' · ',
-                state.deck === '32' ? t('32 Karten + 1 Joker', '32 cards + 1 joker') : t('52 Karten + 2 Joker', '52 cards + 2 jokers'), ' · ',
-                t(`${totalCards} Karten im Spiel`, `${totalCards} cards in play`),
+                state.deck === '32' ? t('32 Karten + 1 Joker', '32 cards + 1 joker') : t('52 Karten + 2 Joker', '52 cards + 2 jokers'),
                 // nur wenn es etwas zu wählen gab und Bots mitspielen
                 (room.botStyles || []).length > 1 && room.botStyle && players.some(p => p.bot)
                     ? ' · ' + t(`Bots spielen ${styleName(room.botStyle)}`, `Bots play ${styleName(room.botStyle)}`) : null);
@@ -238,7 +247,7 @@
                 current = h('div', { class: 'tb-current' },
                     h('div', { class: 'tb-curline' },
                         h('span', { class: 'tb-label' }, t('Aktuelle Ansage', 'Current bid')),
-                        last ? [h('span', { class: 'tb-bid' }, cap(bidPhrase(last.bid))), h('span', { class: 'small muted' }, rich(t('von ', 'by ') + tag(last.seat)))]
+                        last ? [h('span', { class: 'tb-bid' }, bidPhrase(last.bid)), h('span', { class: 'small muted' }, rich(t('von ', 'by ') + tag(last.seat)))]
                              : h('span', { class: 'tb-bid muted' }, t('noch keine', 'none yet'))),
                     myCards);
                 if (!myCards) {
@@ -258,7 +267,10 @@
                     renderComposer(root, ctx, state, last, doAction),
                     last ? h('button', {
                         class: 'tb-trombone', onclick: () => doAction('challenge', { deal: state.deal ?? 0 }),
-                    }, h('b', {}, TROMBONE_ICON + ' Trombone!'), h('span', {}, t(`${genitive(nameOf(last.seat))} Ansage anzweifeln`, `Challenge ${nameOf(last.seat)}’s bid`))) : null);
+                    }, h('b', {}, TROMBONE_ICON + ' Trombone!'),
+                        // der Name in einem eigenen Element: Ist die Zeile zu schmal, wird nur er mit „…“ gekürzt
+                        h('span', {}, t('', 'Challenge\u00A0'), h('i', {}, t(genitive(nameOf(last.seat)), `${nameOf(last.seat)}’s`)),
+                            t('\u00A0Ansage anzweifeln', '\u00A0bid'))) : null);
             }
 
             // --- Auflösung
@@ -277,18 +289,20 @@
             }
 
             // --- Mitspielende
-            const playerList = h('div', { class: 'tb-players' }, players.map(p => {
+            const playerList = h('div', { class: 'tb-players' }, fromMe(state).map(p => {
                 const pBids = (state.bids || []).filter(b => b.seat === p.seat);
                 const lastBid = pBids.length ? pBids[pBids.length - 1].bid : null;
                 const active = !p.out && state.phase === 'bidding' && p.seat === turnSeat;
+                // Wer das Spiel verliert, bekäme die 7. Karte: Sie wird hier gezeigt wie jede andere neue Karte nach der Auflösung
+                const shown = p.cards + (state.phase === 'over' && state.loser === p.seat && p.cards >= MAX_CARDS ? 1 : 0);
                 return h('div', { class: 'tb-player' + (active ? ' active' : '') + (p.out ? ' out' : '') + (p.joining ? ' joining' : '') + (p.seat === meSeat ? ' me' : '') },
                     h('span', { class: 'tb-pname' }, nameOf(p.seat), p.bot ? botBadge() : null, p.seat === meSeat ? t(' (du)', ' (you)') : ''),
-                    h('span', { class: 'tb-backs', title: t(`${p.cards} Karten`, `${p.cards} cards`) },
-                        Array.from({ length: p.cards }, () => h('span', { class: 'tb-back' })),
-                        h('span', { class: 'small muted' }, ` ${p.cards}/${MAX_CARDS}`)),
+                    h('span', { class: 'tb-backs', title: t(`${shown} Karten`, `${shown} cards`) },
+                        Array.from({ length: shown }, () => h('span', { class: 'tb-back' })),
+                        h('span', { class: 'small muted' }, ` ${shown}/${MAX_CARDS}`)),
                     h('span', { class: 'tb-pbid small' },
                         p.out ? t('raus', 'out') : p.joining ? t('steigt nächste Runde ein', 'joins next round')
-                            : lastBid && state.phase === 'bidding' ? cap(bidPhrase(lastBid)) : ''),
+                            : lastBid && state.phase === 'bidding' ? bidPhrase(lastBid) : ''),
                     meActive && !p.out && p.seat !== meSeat && state.phase !== 'over' ? h('button', {
                         class: 'link muted tb-remove', title: t('Aus dem Spiel nehmen (z. B. wenn jemand weg ist)', 'Remove from game (e.g. if someone left)'),
                         onclick: () => {
@@ -303,7 +317,7 @@
             }));
 
             // --- Gebote dieser Runde (und, ausgegraut, die vor dem Entfernen einer Person)
-            const bidList = bids => h('ol', {}, bids.map(b => h('li', {}, h('b', {}, rich(tag(b.seat) + ': ')), cap(bidPhrase(b.bid)))));
+            const bidList = bids => h('ol', {}, bids.map(b => h('li', {}, h('b', {}, rich(tag(b.seat) + ': ')), bidPhrase(b.bid))));
             const history = state.phase === 'bidding' && (state.bids.length || (state.prevBids || []).length)
                 ? [
                     // nicht doppelt: diese Ansagen stehen nicht in der Liste der Mitspielenden → aufgeklappt
@@ -529,10 +543,7 @@
             bots && (room.botStyles || []).length > 1 ? h('div', { class: 'tb-deck tb-botstyle' },
                 h('div', { class: 'tb-label' }, t('Spielweise der Bots', 'How the bots play')),
                 h('div', { class: 'tb-chips' }, room.botStyles.map(styleBtn)),
-                room.botStyle ? h('p', { class: 'small muted', style: { margin: '0' } }, room.botStyle === 'strong'
-                    ? t('Spielen allein darauf, selten zu verlieren, und zweifeln daher selten an.',
-                        'Play only to lose rarely and therefore challenge rarely.')
-                    : t('Zweifeln etwa so oft an wie Menschen.', 'Challenge about as often as people do.')) : null) : null,
+                room.botStyle ? h('p', { class: 'small muted', style: { margin: '0' } }, styleInfo(room.botStyle)) : null) : null,
             h('div', { class: 'tb-deck' },
                 h('div', { class: 'tb-label' }, t('Kartenspiel', 'Deck')),
                 fixedDeck
@@ -578,14 +589,14 @@
                 : cat === 4 ? t('Drilling aus', 'Three of') : null;
             rankRows.push(h('div', { class: 'tb-rankrow' },
                 firstLabel ? h('span', { class: 'tb-label' }, firstLabel) : null,
-                h('div', { class: 'tb-ranks' + (ranks.length === 8 ? ' r8' : '') }, ranks.map(r => h('button', {
+                h('div', { class: 'tb-ranks r' + ranks.length }, ranks.map(r => h('button', {
                     class: 'tb-rankbtn' + (comp.a === r ? ' on' : ''), disabled: !anyHigher(cat, r),
                     onclick: () => { comp.a = r; comp.b = null; redraw(); },
                 }, rankLabel(r))))));
             if (twoRanks(cat) && comp.a !== null) {
                 rankRows.push(h('div', { class: 'tb-rankrow' },
                     h('span', { class: 'tb-label' }, cat === 2 ? t('Niedrigeres Paar', 'Lower pair') : t('Paar aus', 'Pair of')),
-                    h('div', { class: 'tb-ranks' + (ranks.length === 8 ? ' r8' : '') }, ranks.map(r => h('button', {
+                    h('div', { class: 'tb-ranks r' + ranks.length }, ranks.map(r => h('button', {
                         class: 'tb-rankbtn' + (comp.b === r ? ' on' : ''),
                         disabled: !valid(cat, comp.a, r) || !higher({ t: cat, a: comp.a, b: r }, lastBid),
                         onclick: () => { comp.b = r; redraw(); },
@@ -602,14 +613,21 @@
             h('button', {
                 class: 'btn primary tb-big', disabled: !ready,
                 onclick: () => doAction('bid', { bid, deal: state.deal ?? 0 }),
-            }, ready ? t('Ansagen: ', 'Bid: ') + cap(bidPhrase(bid)) : t('Ansage wählen …', 'Choose your bid …')));
+            }, ready ? t('Ansagen: ', 'Bid: ') + bidPhrase(bid) : t('Ansage wählen …', 'Choose your bid …')));
     }
 
     // ------------------------------------------------------------------ Auflösung
 
+    /** Mitspielende in der Spielreihenfolge, man selbst zuerst (wer nicht mitspielt: wie ausgelost) */
+    function fromMe(state) {
+        const players = state.players || [];
+        const i = players.findIndex(p => p.seat === state.meSeat);
+        return i > 0 ? [...players.slice(i), ...players.slice(0, i)] : players;
+    }
+
     /** Aufgedeckte Hände in der Spielreihenfolge (wie die Liste der Mitspielenden), nicht nach Sitzplatz */
     function handsInOrder(state, hands) {
-        const order = (state.players || []).map(p => String(p.seat)).filter(seat => seat in hands);
+        const order = fromMe(state).map(p => String(p.seat)).filter(seat => seat in hands);
         return [...order, ...Object.keys(hands).filter(seat => !order.includes(seat))].map(seat => [seat, hands[seat]]);
     }
 
@@ -626,7 +644,7 @@
 
         return h('div', { class: 'tb-reveal ' + (r.true ? 'true' : 'false') },
             h('div', {}, rich(t(`${nameOf(r.challenger)} zweifelt an:`, `${nameOf(r.challenger)} challenges:`))),
-            h('div', { class: 'tb-bid' }, cap(bidPhrase(bid)), h('span', { class: 'small muted' }, rich(t(' von ', ' by ') + nameOf(r.challenged)))),
+            h('div', { class: 'tb-bid' }, bidPhrase(bid), h('span', { class: 'small muted' }, rich(t(' von ', ' by ') + nameOf(r.challenged)))),
             h('div', { class: 'tb-verdict' }, r.true ? t('Die Ansage stimmt!', 'The bid is true!') : t('Geblufft – die Ansage stimmt nicht!', 'Bluff – the bid is false!')),
             h('div', { class: 'tb-loser' }, rich(loserMore)),
             h('div', { class: 'tb-allhands' }, handsInOrder(state, r.hands).map(([seat, hand]) => h('div', { class: 'tb-onehand' + (+seat === meSeat ? ' me' : '') },

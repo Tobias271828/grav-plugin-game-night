@@ -16,12 +16,15 @@ from .model import make_net, masked_logits
 
 
 def _load_nets(cfg, state, pool_states):
+    # Gewichte kommen als numpy-Felder: Tensoren legte torch beim Senden dauerhaft in /dev/shm ab
+    def tensors(sd):
+        return {k: torch.from_numpy(v) for k, v in sd.items()}
     net = make_net(cfg)
-    net.load_state_dict(state)
+    net.load_state_dict(tensors(state))
     pool = []
     for ps in pool_states:
         p = make_net(cfg)
-        p.load_state_dict(ps)
+        p.load_state_dict(tensors(ps))
         pool.append(p)
     return net, pool
 
@@ -68,8 +71,10 @@ class Rollouts:
         if self.local is not None:
             results = [self.local.rollout(net, pool, steps)]
         else:
-            state = {k: v.clone() for k, v in net.state_dict().items()}
-            pool_states = [p.state_dict() for p in pool]
+            def arrays(n):
+                return {k: v.detach().numpy() for k, v in n.state_dict().items()}
+            state = arrays(net)
+            pool_states = [arrays(p) for p in pool]
             for c in self.conns:
                 c.send((state, pool_states, steps))
             results = [c.recv() for c in self.conns]
@@ -82,6 +87,19 @@ class Rollouts:
             c.send(None)
         for p in self.procs:
             p.join(timeout=5)
+
+
+def _load_fixed(spec):
+    """Netz mit festen Gewichten für den Pool laden („…pt“, „…pt@T0.5“). Die Temperatur wird in die letzte
+    Schicht eingerechnet, denn die Prozesse bekommen nur Gewichte."""
+    net = evaluate.load_spec(spec)
+    t = getattr(net, "temperature", 1.0)
+    if t != 1.0:
+        with torch.no_grad():
+            net.pi.weight.div_(t)
+            net.pi.bias.div_(t)
+        net.temperature = 1.0
+    return net
 
 
 def perturbed(net, sigma, gen):
@@ -218,15 +236,8 @@ def train(cfg, run_dir, resume=False, log=lambda *a: print(*a, flush=True)):
             pretrain(net, cfg, log)
     if not (resume and os.path.exists(latest)) or ema is None:
         ema = {k: v.clone() for k, v in net.state_dict().items()}
-    frozen = None
-    if cfg["frozen_opponent"]:
-        frozen = evaluate.load_spec(cfg["frozen_opponent"])   # auch „…pt@T0.5“
-        t = getattr(frozen, "temperature", 1.0)
-        if t != 1.0:                 # Temperatur in die letzte Schicht einrechnen (die Prozesse bekommen nur Gewichte)
-            with torch.no_grad():
-                frozen.pi.weight.div_(t)
-                frozen.pi.bias.div_(t)
-            frozen.temperature = 1.0
+    frozen = _load_fixed(cfg["frozen_opponent"]) if cfg["frozen_opponent"] else None
+    exploiters = [_load_fixed(spec) for spec in cfg.get("exploiters") or []]
     rollouts = Rollouts(cfg)
     per_iter = max(1, cfg["workers"]) * cfg["games_per_worker"] * cfg["rollout_steps"]
     log_path = os.path.join(run_dir, "log.csv")
@@ -248,12 +259,16 @@ def train(cfg, run_dir, resume=False, log=lambda *a: print(*a, flush=True)):
             ent = cfg["ent_coef"] + (cfg["ent_coef_final"] - cfg["ent_coef"]) * frac
             for group in opt.param_groups:
                 group["lr"] = lr
-            # Pool-Netze dieser Iteration: ältere Zwischenstände oder das aktuelle Netz mit verrauschten Gewichten
+            # Pool-Netze dieser Iteration: ältere Zwischenstände, das aktuelle Netz mit verrauschten Gewichten
+            # oder (Wechseltraining) ein Angreifer
             if frozen is not None:
                 pool = [frozen]
             else:
                 pool = []
                 for _ in range(cfg["pool_slots"]):
+                    if exploiters and rng.random() < cfg.get("p_exploiter", 0.5):
+                        pool.append(exploiters[rng.integers(0, len(exploiters))])
+                        continue
                     if not snapshots or rng.random() < cfg["pool_perturbed"]:
                         pool.append(perturbed(net, cfg["perturb_sigma"], gen))
                     else:

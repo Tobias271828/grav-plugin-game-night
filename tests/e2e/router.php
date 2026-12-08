@@ -30,7 +30,7 @@ $config = GameNight\instance_config($settings, $settings['data_dir'], $conf['sta
 // nur in den Tests einstellbar: Denkpause [von, bis] des Trombone-Bots und seine Gewichtsdateien – "net_files"
 // je Spielweise oder kurz "net_file" für eine einzige Datei (dann gibt es nur eine Spielweise und nichts zu wählen)
 if (isset($settings['net_file'])) {
-    $settings += ['net_files' => [GameNight\TBOT_STYLES[0] => $settings['net_file']]];
+    $settings += ['net_files' => ['medium' => $settings['net_file']]];
 }
 $config = array_intersect_key($settings, ['net_files' => 1, 'bot_delay' => 1]) + $config;
 

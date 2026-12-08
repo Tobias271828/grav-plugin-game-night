@@ -9,11 +9,15 @@ from .actions import N_ACTIONS
 from .features import CRED_K, CRED_MU, FEATURE_VERSION, N_CRED, N_FEATURES
 
 MAGIC = b"TBN1"
-FORMAT_VERSION = 2
+FORMAT_VERSION = 3
 
 
 def write_net(path, layers, mu=CRED_MU, k=CRED_K, meta=None, feature_version=FEATURE_VERSION):
-    """layers: [(W [aus, ein], b [aus]), …] als numpy-Felder."""
+    """layers: [(W [aus, ein], b [aus]), …] als numpy-Felder.
+
+    In der Datei stehen die Gewichte der verdeckten Schichten nach Eingängen geordnet (W.T), die der letzten
+    Schicht nach Ausgängen (W) – der Server entpackt so nur, was ein Zug braucht (tbot_forward in TromboneBot.php).
+    """
     sizes = [layers[0][0].shape[1]] + [w.shape[0] for w, _ in layers]
     assert sizes[0] == N_FEATURES and sizes[-1] == N_ACTIONS, sizes
     assert len(mu) == N_CRED, mu
@@ -21,9 +25,9 @@ def write_net(path, layers, mu=CRED_MU, k=CRED_K, meta=None, feature_version=FEA
     out = [MAGIC, struct.pack("<3H", FORMAT_VERSION, feature_version, len(layers)),
            struct.pack(f"<{len(sizes)}H", *sizes), struct.pack(f"<{1 + N_CRED}f", k, *mu),
            struct.pack("<I", len(meta_bytes)), meta_bytes]
-    for w, b in layers:
+    for i, (w, b) in enumerate(layers):
         assert w.shape[0] == b.shape[0]
-        out.append(np.ascontiguousarray(w, dtype="<f4").tobytes())
+        out.append(np.ascontiguousarray(w if i == len(layers) - 1 else w.T, dtype="<f4").tobytes())
         out.append(np.ascontiguousarray(b, dtype="<f4").tobytes())
     with open(path, "wb") as fh:
         fh.write(b"".join(out))
@@ -47,7 +51,8 @@ def read_net(path):
     layers = []
     for i in range(n_layers):
         n_in, n_out = sizes[i], sizes[i + 1]
-        w = np.frombuffer(data, dtype="<f4", count=n_in * n_out, offset=pos).reshape(n_out, n_in)
+        w = np.frombuffer(data, dtype="<f4", count=n_in * n_out, offset=pos)
+        w = w.reshape(n_out, n_in) if i == n_layers - 1 else w.reshape(n_in, n_out).T
         pos += 4 * n_in * n_out
         b = np.frombuffer(data, dtype="<f4", count=n_out, offset=pos)
         pos += 4 * n_out

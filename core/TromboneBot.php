@@ -24,21 +24,23 @@ namespace GameNight;
 \defined('GAME_NIGHT') or die();
 
 const TBOT_MAGIC           = 'TBN1';
-const TBOT_FORMAT_VERSION  = 2;
+const TBOT_FORMAT_VERSION  = 3;
 const TBOT_FEATURE_VERSION = 2;     // muss zu FEATURE_VERSION in training/tz/features.py passen
 const TBOT_INPUTS          = 579;
 const TBOT_ACTIONS         = 313;
 
 /**
- * Spielweisen der Bots. Jede ist ein eigenes Netz (Einstellung net_files):
- *   human   core/trombone-net-human.bin  „menschlicher“: zweifelt öfter an, auch wenn es sich nicht ganz lohnt – so
- *           macht es weniger aus, ob man vor einem Bot oder vor einem Menschen sitzt (training/README.md, „Varianten“)
- *   strong  core/trombone-net.bin        „stark“: spielt allein darauf, möglichst selten zu verlieren
- * Die Spielweise gilt für alle Bots eines Spiels. Gibt es beide, wählt die Runde vor jedem Spiel mit Bots eine
+ * Spielweisen der Bots, von leicht nach schwer. Jede hat ihre Gewichtsdatei (Einstellung net_files):
+ *   easy    core/trombone-net-easy.bin    „einfach“: spielt wie jemand, der das Spiel gerade lernt – sagt meist an,
+ *           was er hat, blufft selten und zweifelt öfter zu Unrecht an (training/README.md, „Varianten“)
+ *   medium  core/trombone-net-medium.bin  „mittel“: zweifelt etwa so oft an wie Menschen – so macht es weniger aus,
+ *           ob man vor einem Bot oder vor einem Menschen sitzt (training/README.md, „Varianten“)
+ *   strong  core/trombone-net.bin         „stark“: spielt allein darauf, möglichst selten zu verlieren
+ * Die Spielweise gilt für alle Bots eines Spiels. Gibt es mehrere, wählt die Runde vor jedem Spiel mit Bots eine
  * (Spielaktion 'botstyle', ohne Vorauswahl – wie das Kartenspiel zu dritt). Kommt der erste Bot erst im laufenden
  * Spiel dazu, wird sie mit dem Vorschlag gewählt (Spielaktion 'propose'); weitere Bots übernehmen sie.
  */
-const TBOT_STYLES = ['human', 'strong'];
+const TBOT_STYLES = ['easy', 'medium', 'strong'];
 const TBOT_NAME            = 'TromboneZero';
 
 // ---------------------------------------------------------------------------
@@ -350,7 +352,9 @@ function tbot_mask(array $s, int $seat): ?array
  *
  * Format (Little-Endian): 'TBN1', uint16 Formatversion, uint16 Merkmalsversion, uint16 Schichtzahl L,
  * (L + 1) × uint16 Schichtgrößen, float32 k, 6 × float32 μ, uint32 Länge und Text der Metadaten (JSON),
- * danach je Schicht die Gewichte (Ausgang × Eingang, zeilenweise) und die Schwellen als float32.
+ * danach je Schicht die Gewichte und die Schwellen als float32. Die Gewichte der verdeckten Schichten stehen
+ * nach Eingängen geordnet (je Eingang alle Ausgänge), die der letzten Schicht nach Ausgängen (je Aktion alle
+ * Eingänge) – so entpackt tbot_forward() nur, was ein Zug braucht.
  */
 function tbot_net_info(string $file): ?array
 {
@@ -398,7 +402,11 @@ function tbot_net_info(string $file): ?array
                             'meta' => is_array($meta) ? $meta : [], 'offset' => $offset];
 }
 
-/** Netz vollständig laden (nur, wenn wirklich ein Bot ziehen muss). null wie bei tbot_net_info(). */
+/**
+ * Netz laden (nur, wenn wirklich ein Bot ziehen muss). null wie bei tbot_net_info(). Die Gewichte bleiben als
+ * Bytefolge in 'data' liegen; 'layers' nennt je Schicht nur, wo ihre Gewichte ('w') und Schwellen ('b') beginnen.
+ * Alle Zahlen in PHP-Felder zu entpacken, kostete ein Mehrfaches der eigentlichen Rechnung.
+ */
 function tbot_net(string $file): ?array
 {
     static $cache = [];
@@ -414,40 +422,61 @@ function tbot_net(string $file): ?array
     $layers = [];
     for ($l = 0; $l < count($info['sizes']) - 1; $l++) {
         [$in, $out] = [$info['sizes'][$l], $info['sizes'][$l + 1]];
-        // unpack liefert ab Index 1 nummerierte Felder
-        $w = unpack('g' . ($in * $out), $data, $pos);
-        $pos += 4 * $in * $out;
-        $b = unpack('g' . $out, $data, $pos);
-        $pos += 4 * $out;
-        $layers[] = ['in' => $in, 'out' => $out, 'w' => $w, 'b' => $b];
+        $layers[] = ['in' => $in, 'out' => $out, 'w' => $pos, 'b' => $pos + 4 * $in * $out];
+        $pos += 4 * ($in * $out + $out);
     }
-    return $cache[$file] = $info + ['layers' => $layers];
+    if (strlen($data) !== $pos) {
+        return null;   // Datei hat sich seit tbot_net_info() geändert
+    }
+    return $cache[$file] = $info + ['layers' => $layers, 'data' => $data];
 }
 
-/** Durchlauf durch das Netz (ReLU zwischen den Schichten); gibt die TBOT_ACTIONS Ausgaben zurück. */
-function tbot_forward(array $net, array $x): array
+/**
+ * Durchlauf durch das Netz (ReLU zwischen den Schichten); gibt die TBOT_ACTIONS Ausgaben zurück.
+ * Mit $mask (Wahrheitswert je Aktion) werden nur die erlaubten Aktionen berechnet, die übrigen sind 0.
+ * Entpackt wird nur das Nötige: in den verdeckten Schichten die Gewichte der Eingänge ungleich null (die
+ * Merkmale sind großteils null, nach ReLU etwa die Hälfte), in der letzten Schicht die der berechneten Aktionen.
+ */
+function tbot_forward(array $net, array $x, ?array $mask = null): array
 {
+    $data = $net['data'];
     $last = count($net['layers']) - 1;
     foreach ($net['layers'] as $l => $layer) {
-        $w = $layer['w'];
-        $b = $layer['b'];
-        $in = $layer['in'];
-        // nur die Eingänge ungleich null (die Merkmale sind großteils null, nach ReLU etwa die Hälfte)
+        [$in, $out, $w] = [$layer['in'], $layer['out'], $layer['w']];
+        $b = unpack('g' . $out, $data, $layer['b']);   // unpack liefert ab Index 1 nummerierte Felder
+        if ($l < $last) {
+            foreach ($x as $i => $val) {
+                if ($val != 0.0) {
+                    foreach (unpack('g' . $out, $data, $w + 4 * $out * $i) as $o => $weight) {
+                        $b[$o] += $weight * $val;
+                    }
+                }
+            }
+            $x = [];
+            foreach ($b as $sum) {
+                $x[] = $sum < 0 ? 0.0 : $sum;
+            }
+            continue;
+        }
         $nz = [];
         foreach ($x as $i => $val) {
             if ($val != 0.0) {
                 $nz[$i + 1] = $val;
             }
         }
-        $y = [];
-        for ($o = 0, $base = 0; $o < $layer['out']; $o++, $base += $in) {
+        $x = [];
+        for ($o = 0; $o < $out; $o++) {
+            if ($mask !== null && empty($mask[$o])) {
+                $x[] = 0.0;
+                continue;
+            }
+            $row = unpack('g' . $in, $data, $w + 4 * $in * $o);
             $sum = $b[$o + 1];
             foreach ($nz as $i => $val) {
-                $sum += $w[$base + $i] * $val;
+                $sum += $row[$i] * $val;
             }
-            $y[] = $l < $last && $sum < 0 ? 0.0 : $sum;
+            $x[] = $sum;
         }
-        $x = $y;
     }
     return $x;
 }
@@ -462,7 +491,7 @@ function tbot_policy(array $s, int $seat, array $net): ?array
     if ($x === null || $mask === null) {
         return null;
     }
-    $logits = tbot_forward($net, $x);
+    $logits = tbot_forward($net, $x, $mask);
     $max = -INF;
     foreach ($mask as $i => $ok) {
         if ($ok && $logits[$i] > $max) {

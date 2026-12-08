@@ -119,7 +119,7 @@ async function startServer() {
             // a: alle Spiele (auch das Zahlenkampfspiel, das standardmäßig aus ist); b: Voreinstellung
             // a bietet Trombone-Bots an (Testnetz, kurze Denkpause – beides setzt nur router.php); b hat keine Gewichtsdatei
             a: { ...common, lobby: true, data_dir: `${tmpDir}/a`, contact_url: 'mailto:test@example.org',
-                 net_files: { human: `${tmpDir}/trombone-net.bin`, strong: `${tmpDir}/trombone-net.bin` }, bot_delay: [300, 700],
+                 net_files: { easy: `${tmpDir}/trombone-net.bin`, medium: `${tmpDir}/trombone-net.bin`, strong: `${tmpDir}/trombone-net.bin` }, bot_delay: [300, 700],
                  games: ['trombone', 'werbinich', 'handbrain', 'connect4', 'zahlenkampf', 'konferenz'],
                  favicon: 'https://example.org/logo.png',
                  footer_links: { de: { Impressum: 'https://example.org/impressum' }, en: { 'Legal notice': 'https://example.org/legal' } } },
@@ -698,7 +698,7 @@ defineSuite('trombone', async (browser, players) => {
     await A.click('.tb-chip', '32 Karten');
     await B.waitFor(() => !!document.querySelector('.tb-chip.on'));
     await A.click('.tb .btn.primary', 'Spiel starten (3 Personen)');
-    await all(players, p => p.waitText('Runde 1'));
+    await all(players, p => p.waitFor(() => current.room.state.round === 1 && !!document.querySelector('.tb-info')));
     await A.checkNoHScroll('trombone bidding (mobile)');
 
     const nameOf = new Map(players.map(p => [p, p.name]));
@@ -772,11 +772,11 @@ defineSuite('trombone', async (browser, players) => {
         if (over) return true;
         const round = await active[0].page.evaluate(() => current.room.state.round);
         await active[1].click('.tb-main .btn.primary', 'Nächste Runde');
-        await all(active, p => p.waitText(`Runde ${round + 1}`, '.tb-info'));
+        await all(active, p => p.waitFor(r => current.room.state.round === r && current.room.state.phase === 'bidding', round + 1));
         return false;
     }
 
-    step('bids of this round: collapsed (last bids are in the player list), stay open once opened; bids start with a capital letter');
+    step('bids of this round: collapsed (last bids are in the player list), stay open once opened; bids start with a small letter');
     {
         // „Ansagen dieser Runde“ (im Browser gesucht; eval verbietet die CSP der Seite)
         const BOX = 'details.tb-history:not(.old):not(.tb-last)';
@@ -786,7 +786,7 @@ defineSuite('trombone', async (browser, players) => {
         await w.waitFor(sel => current.room.state.bids.length === 1 && !!document.querySelector(sel), BOX);
         const st = await w.page.evaluate(sel => ({ open: document.querySelector(sel).open, bid: document.querySelector('.tb-current .tb-bid').textContent }), BOX);
         await check(!st.open, '“Ansagen dieser Runde” is collapsed', [w]);
-        await check(/^[A-ZÄÖÜ0-9]/.test(st.bid), `current bid starts with a capital letter (“${st.bid}”)`, [w]);
+        await check(/^[a-zäöü0-9]/.test(st.bid), `current bid starts with a small letter or a digit (“${st.bid}”)`, [w]);
         await w.page.evaluate(sel => document.querySelector(sel + ' summary').click(), BOX);
         await makeBid(await whoseTurn(players));
         await w.waitFor(() => current.room.state.bids.length === 2);
@@ -801,9 +801,9 @@ defineSuite('trombone', async (browser, players) => {
         const b = [...document.querySelectorAll('.tb-main .btn.primary')].find(e => e.textContent.includes('Nächste Runde'));
         if (b) b.click();
     })));
-    await all(players, p => p.waitText('Runde 2', '.tb-info'));
+    await all(players, p => p.waitFor(() => current.room.state.round === 2 && current.room.state.phase === 'bidding'));
     await sleep(2000);
-    for (const p of players) await check((await p.text('.tb-info')).includes('Runde 2'), `${p.name}: simultaneous “Nächste Runde” advances exactly one round`, [p]);
+    for (const p of players) await check(await p.page.evaluate(() => current.room.state.round === 2), `${p.name}: simultaneous “Nächste Runde” advances exactly one round`, [p]);
     await all(players, p => p.waitFor(() => !!document.querySelector('.tb-last')));
 
     step('round 2: one bid, then Anna removes Cleo');
@@ -878,9 +878,9 @@ defineSuite('trombone-bot', async (browser, players) => {
     await A.click('.tb .tb-addbot', 'Bot hinzufügen');
     await A.waitFor(() => document.querySelectorAll('.tb-players .bot-badge').length === 1);
     await check((await A.text('.tb')).includes('Erst Spielweise der Bots wählen'), 'with bots the way they play must be chosen first', [A]);
-    await check(await A.page.evaluate(() => document.querySelectorAll('.tb-botstyle .tb-chip').length === 2 && !document.querySelector('.tb-botstyle .tb-chip.on')),
-        'two ways of playing, none preselected', [A]);
-    await A.click('.tb-botstyle .tb-chip', 'menschlicher');
+    await check(await A.page.evaluate(() => document.querySelectorAll('.tb-botstyle .tb-chip').length === 3 && !document.querySelector('.tb-botstyle .tb-chip.on')),
+        'three ways of playing, none preselected', [A]);
+    await A.click('.tb-botstyle .tb-chip', 'mittel');
     await A.waitText('Spiel starten (1 Person + 1 Bot)');
     await A.click('.tb .tb-addbot', 'Bot hinzufügen');
     await A.waitFor(() => document.querySelectorAll('.tb-players .bot-badge').length === 2);
@@ -916,7 +916,10 @@ defineSuite('trombone-bot', async (browser, players) => {
 
     step('how the bots play: everyone seated can change it');
     const styleOn = () => [...document.querySelectorAll('.tb-botstyle .tb-chip')].map(c => c.textContent + (c.classList.contains('on') ? '*' : '')).join();
-    for (const p of players) await check(await p.page.evaluate(styleOn) === 'menschlicher*,stark', `${p.name} sees both ways of playing, “menschlicher” chosen`, [p]);
+    for (const p of players) await check(await p.page.evaluate(styleOn) === 'einfach,mittel*,stark', `${p.name} sees the three ways of playing, “mittel” chosen`, [p]);
+    await B.click('.tb-botstyle .tb-chip', 'einfach');
+    await all(players, p => p.waitFor(() => (document.querySelector('.tb-botstyle .tb-chip.on') || {}).textContent === 'einfach'));
+    await check((await A.text('.tb-botstyle')).includes('bluffen selten'), 'explanation of “einfach”', [A]);
     await B.click('.tb-botstyle .tb-chip', 'stark');
     await all(players, p => p.waitFor(() => (document.querySelector('.tb-botstyle .tb-chip.on') || {}).textContent === 'stark'));
     await check((await A.text('.tb-botstyle')).includes('zweifeln daher selten an'), 'the explanation follows the choice', [A]);
@@ -925,8 +928,11 @@ defineSuite('trombone-bot', async (browser, players) => {
 
     step('start; play until the round is revealed (bots move by themselves)');
     await A.click('.tb .btn.primary', 'Spiel starten (2 Personen + 2 Bots)');
-    await all(players, p => p.waitText('Runde 1'));
+    await all(players, p => p.waitFor(() => current.room.state.round === 1 && !!document.querySelector('.tb-info')));
     for (const p of players) await check(await badges(p, '.tb-side .tb-players') === 2, `${p.name}: player list of the game shows two badges`, [p]);
+    for (const p of players) {
+        await check(await p.page.evaluate(() => document.querySelector('.tb-side .tb-player').classList.contains('me')), `${p.name}: the player list starts with oneself`, [p]);
+    }
     await check((await A.text('.tb-info')).includes('Bots spielen stark'), 'the game shows how the bots play', [A]);
 
     step('propose a new bot during the game; the other human declines');
@@ -1026,7 +1032,7 @@ defineSuite('trombone-bot', async (browser, players) => {
         await sleep(1500);
         await check(await A.page.evaluate(() => current.room.state.phase === 'reveal'), 'bots never click “Nächste Runde”', [A]);
         await B.click('.tb-main .btn.primary', 'Nächste Runde');
-        await all(players, p => p.waitText(`Runde ${round + 1}`, '.tb-info'));
+        await all(players, p => p.waitFor(r => current.room.state.round === r && current.room.state.phase === 'bidding', round + 1));
     }
     await check(sawBotBid, 'a bot made a bid within three rounds', players);
 
@@ -1065,13 +1071,13 @@ defineSuite('trombone-bot', async (browser, players) => {
         await all(players, p => p.waitFor(k => document.querySelectorAll('.tb-players .bot-badge').length === k, 1 - i));
     }
     await A.click('.tb .btn.primary', 'Spiel starten (2 Personen)');
-    await all(players, p => p.waitText('Runde 1'));
+    await all(players, p => p.waitFor(() => current.room.state.round === 1 && !!document.querySelector('.tb-info')));
     await check(!(await A.text('.tb-info')).includes('Bots spielen'), 'without bots the game says nothing about them', [A]);
     await A.click('.tb .btn', '+ Person aufnehmen');
     await check(!(await A.exists('.tb-addstyle')), 'no question before a bot is picked', [A]);
     await A.click('.tb-add .tb-newbot');
     await A.click('.tb-add .tb-rankbtn', '1', { exact: true });
-    await check(await A.page.evaluate(() => document.querySelectorAll('.tb-addstyle .tb-chip').length === 2 && document.querySelector('.tb-add .btn.primary').disabled),
+    await check(await A.page.evaluate(() => document.querySelectorAll('.tb-addstyle .tb-chip').length === 3 && document.querySelector('.tb-add .btn.primary').disabled),
         'picking a bot asks for the way of playing; proposing waits for it', [A]);
     await A.click('.tb-addstyle .tb-chip', 'stark');
     await snap([A], 'bot-add-style');
@@ -1452,7 +1458,7 @@ defineSuite('edge', async (browser, players) => {
     await A.waitText('Beatrix');
     await check((await A.text('.tb')).includes('32 Karten + 1 Joker'), '2 players → 32-card deck', [A]);
     await A.click('.tb .btn.primary', 'Spiel starten (2 Personen)');
-    await all([A, B], p => p.waitText('Runde 1'));
+    await all([A, B], p => p.waitFor(() => current.room.state.round === 1 && !!document.querySelector('.tb-info')));
     await A.checkNoHScroll('trombone with 24-char name (mobile)');
     await snap([A], 'tb-longname');
     await B.click('.tb-extras .link', 'Spiel abbrechen');
@@ -1665,7 +1671,7 @@ defineSuite('english', async (browser, players) => {
     await E.click('.tb .tb-addbot', 'Add bot');
     await E.waitFor(() => !!document.querySelector('.tb-players .bot-badge'));
     await check((await E.text('.tb')).includes('Choose how the bots play first'), 'English: the way the bots play must be chosen first', [E]);
-    await E.click('.tb-botstyle .tb-chip', 'human-like');
+    await E.click('.tb-botstyle .tb-chip', 'medium');
     await E.waitText('Start game (1 player + 1 bot)');
     await check((await E.text('.tb-botstyle')).includes('Challenge about as often as people do.'), 'English explanation of the choice', [E]);
     await leaks(E, 'trombone lobby with a bot');
@@ -1675,7 +1681,7 @@ defineSuite('english', async (browser, players) => {
     await F.click('.tb .btn.primary', 'Join');
     await E.waitText('Finn');
     await E.click('.tb .btn.primary', 'Start game (2 players)');
-    await all(players, p => p.waitText('Round 1'));
+    await all(players, p => p.waitFor(() => current.room.state.round === 1 && !!document.querySelector('.tb-info')));
     for (const p of players) await leaks(p, 'trombone bidding');
     const who = (await E.exists('.tb-actions')) ? E : F;
     await who.click('.tb-composer .tb-chips .tb-chip');

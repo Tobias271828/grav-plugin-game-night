@@ -182,6 +182,87 @@ def seats(net, cfg, n=4, n_bots=1, rounds=60000, seed=0, style=None, games=1024)
             "human_doubt": float(doubts[0] / max(bids[0], 1)), "human_hit": float(hits[0] / max(doubts[0], 1))}
 
 
+def platz(outsider, bot, cfg, n=3, rounds=100000, seed=0, games=1024):
+    """Ein Außenseiter allein an einem Tisch aus lauter gleichen Bots – je Platz relativ zu ihm.
+
+    outsider, bot: Netz oder Stil eines Rechner-Bots („mix“ = jeder Platz ein zufälliger Stil mit Streuung).
+    Rückgabe: Listen über die Plätze 0 (Außenseiter), 1 (direkt nach ihm) … n−1 (direkt vor ihm):
+    ratio (Rundenverluste · n; 1 = fair), game_ratio (Spielverluste · n), cards (mittlere Kartenzahl am
+    Spielende = 1 + verlorene Runden), doubt (Anteil der angezweifelten Gebote), false_bids (Anteil falscher
+    eigener Gebote). Schlägt der Außenseiter die Bots, zeigt cards, welcher Bot dafür zahlt.
+    """
+    rng = np.random.default_rng(seed)
+    gen = torch.Generator().manual_seed(seed)
+    sim = Sim(games, rng, _one_hot_n(n), mu=tuple(cfg["cred_mu"]), k=cfg["cred_k"])
+    g, seat = np.arange(games), np.arange(n)
+    out_slot = np.zeros(games, np.int64)
+    params = np.zeros((games, n, bots.N_PARAMS), np.float32)
+    lost_now = np.zeros((games, n), np.int64)                # Rundenverluste im laufenden Spiel
+
+    def assign(idx):
+        out_slot[idx] = rng.integers(0, n, len(idx))
+        lost_now[idx] = 0
+        for spec, is_out in ((outsider, True), (bot, False)):
+            if isinstance(spec, str):
+                p = bots.sample_params(rng, (len(idx), n), None, cfg["calc_jitter"])[0] if spec == "mix" \
+                    else np.broadcast_to(np.array(bots.STYLES[spec], np.float32), (len(idx), n, bots.N_PARAMS))
+                sel = (seat[None, :] == out_slot[idx][:, None]) == is_out
+                cur = params[idx]
+                cur[sel] = p[sel]
+                params[idx] = cur
+
+    assign(g)
+    lost, glost, cards = np.zeros(n), np.zeros(n), np.zeros(n)
+    faced, doubts, bids, false = np.zeros(n), np.zeros(n), np.zeros(n), np.zeros(n)
+    total = n_games = 0
+    while total < rounds:
+        x, mask = sim.observe()
+        s = sim.turn.copy()
+        rel = (s - out_slot) % n
+        act = np.zeros(games, np.int64)
+        for spec, rows in ((outsider, np.flatnonzero(rel == 0)), (bot, np.flatnonzero(rel != 0))):
+            if not len(rows):
+                continue
+            if isinstance(spec, str):
+                act[rows] = bots.act(sim, rows, mask[rows], params[rows, s[rows]], rng)
+            else:
+                act[rows] = sample(spec, x[rows], mask[rows], gen)[0]
+        has_bid = sim.cur > 0
+        np.add.at(faced, rel[has_bid], 1)
+        np.add.at(doubts, rel[has_bid & (act == 0)], 1)
+        info = sim.step(act)
+        b = np.flatnonzero(act > 0)
+        np.add.at(bids, rel[b], 1)
+        np.add.at(false, rel[b], ~sim.private()[1][b])
+        e = np.flatnonzero(info["ended"])
+        loser = info["loser"][e]
+        np.add.at(lost, (loser - out_slot[e]) % n, 1)
+        lost_now[e, loser] += 1
+        total += len(e)
+        o = np.flatnonzero(info["over"])
+        if len(o):
+            np.add.at(glost, (info["loser"][o] - out_slot[o]) % n, 1)
+            cards += (1 + lost_now[o[:, None], (out_slot[o][:, None] + seat[None, :]) % n]).sum(0)
+            n_games += len(o)
+            assign(o)
+    return {"n": n, "rounds": int(total), "games": int(n_games),
+            "ratio": (lost / total * n).tolist(), "game_ratio": (glost / max(n_games, 1) * n).tolist(),
+            "cards": (cards / max(n_games, 1)).tolist(), "doubt": (doubts / np.maximum(faced, 1)).tolist(),
+            "false_bids": (false / np.maximum(bids, 1)).tolist(),
+            "ci": 1.96 * ((1 / n) * (1 - 1 / n) / total) ** 0.5 * n}
+
+
+def print_platz(title, res):
+    print(title)
+    print("  Platz           Runden   Spiele   Karten   zweifelt   bietet falsch")
+    for r in range(res["n"]):
+        name = "Außenseiter" if r == 0 else f"Bot +{r}"
+        print(f"  {name:12} {res['ratio'][r]:9.3f} {res['game_ratio'][r]:8.3f} {res['cards'][r]:8.2f} "
+              f"{res['doubt'][r]:9.1%} {res['false_bids'][r]:13.1%}")
+    print(f"  Runden und Spiele als Verhältnis (1 = fair, ±{res['ci']:.3f} bei den Runden); "
+          f"{res['rounds']} Runden, {res['games']} Spiele")
+
+
 def load_spec(spec):
     """Netz aus einer Angabe „datei.pt“, „datei.pt@ema“ (gemittelte Gewichte) oder „datei.pt@T0.8“
     (Temperatur beim Spielen); beides kombinierbar: „datei.pt@ema@T0.8“."""

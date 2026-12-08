@@ -37,8 +37,9 @@ python -m tests.test_core        # etwa 2 Minuten; der Teil „php“ braucht ph
 | `pipeline.py` | **Alles in einem Durchlauf:** prüfen, Referenzdateien erzeugen, Einstellungen suchen, langer Lauf, Auswahl (Liga, gemittelte Gewichte, Temperatur), Bericht, Angreifer-Test, Export. Derselbe Befehl setzt nach einem Abbruch fort; `--quick` ist ein Probedurchlauf in wenigen Minuten. |
 | `train.py` | Self-Play-Training (PPO). Schreibt `config.json`, `log.csv`, `latest.pt` und Zwischenstände `net_*.pt` in den Laufordner; mit `--resume` fortsetzbar. |
 | `tune.py` | Sucht gute Einstellungen: Zufallssuche mit schrittweiser Auslese, Ergebnis `best.json`. |
-| `evaluate.py` | Misst Netze: gegen Rechner-Bots aller Stile, Netz gegen Netz, Liga mehrerer Netze (`league`), Nutzen der Zähler, Self-Play-Statistik, Platz-Messung an gemischten Tischen (`seats`). |
-| `export.py` | Schreibt `core/trombone-net.bin` (wahlweise gemittelte Gewichte, Temperatur) und prüft die Datei gegen PyTorch und gegen PHP. |
+| `evaluate.py` | Misst Netze: gegen Rechner-Bots aller Stile, Netz gegen Netz, Liga mehrerer Netze (`league`), Nutzen der Zähler, Self-Play-Statistik, Platz-Messung an gemischten Tischen (`seats`), ein Außenseiter unter lauter gleichen Bots (`platz`). |
+| `liga.py` | Wechseltraining: trainiert abwechselnd frische Angreifer gegen den Bot und den Bot mit allen bisherigen Angreifern im Gegner-Pool; führt je Durchgang eine Messtabelle. Fortsetzbar. Siehe „Wechseltraining“. |
+| `export.py` | Schreibt `core/trombone-net.bin` (wahlweise gemittelte Gewichte, Temperatur, Mischung oder Verschiebung der Gewichte) und prüft die Datei gegen PyTorch und gegen PHP. |
 | `gen_refs.py` | Erzeugt die Referenzdateien `tests/ref/` für `tests/bot-test.php` (Testnetz mit Zufallsgewichten und Referenzspiele; braucht nur numpy). Sie liegen nicht im Repository; das Ergebnis ist bei jedem Aufruf dasselbe. |
 
 **Erzeugte Dateien:** Im Repository liegt nichts Erzeugtes außer den fertigen Netzen `core/trombone-net*.bin`.
@@ -99,7 +100,10 @@ Ein Netz, das auf anderen Regeln oder Merkmalen trainiert wurde, spielt auf dem 
   es nicht mit völlig zufälligen Geboten beginnt. Mit `--set bc_iters=0` beginnt es wirklich bei null; das
   funktioniert auch, braucht aber am Anfang deutlich mehr Züge.
 
-## Varianten: „stark“ und „menschlicher“
+## Varianten: „stark“, „mittel“ und „einfach“
+
+Was auf dem Server liegt, steht am Ende dieses Abschnitts („Auf dem Server“). Davor der Weg dorthin; das Netz
+mit `catch_bonus` und später die Mischung daraus hießen bis Version 1.3.1 „menschlicher“.
 
 Das ausgelieferte Netz zweifelt Menschen selten an, dafür fast immer zu Recht. Wer direkt vor einem Bot sitzt,
 verliert deshalb seltener als jemand, der vor einem Menschen sitzt. Das Spiel gleicht das über die Sitzordnung
@@ -148,13 +152,84 @@ aus (`tb_seat_order` in `core/Trombone.php`). Am Bot selbst lässt es sich nur m
   | 0,8 | 0,28 | 0,49 | 1,15 | 13 % (63 %) |
   | 1 („menschlicher“) | 0,20 | 0,53 | 1,24 | 15 % (60 %) |
 
+  Bis Version 1.3.1 war „menschlicher“ die Mischung mit Anteil 0,7; sie ist der Start des Wechseltrainings für
+  „mittel“ (unten).
+- **Die Richtung lässt sich übertragen:** `export.py N.pt --shift A.pt B.pt FAKTOR` schreibt N + FAKTOR · (B − A).
+  Mit A = `runs/t0` („stark“) und B = `runs/t1` (`catch_bonus=1`) wird ein Netz N, das von beiden abstammt,
+  stufenlos anzweifelfreudiger und schwächer. Gemessen am Netz für „mittel“ (allein unter unveränderten Bots,
+  3 / 6 Personen): Faktor 0,6 → 1,06 / 1,19; 1 → 1,12 / 1,38; 1,5 → 1,26 / 1,86.
+- **„einfach“ ist ein eigenes Netz**, vom Netz für „mittel“ aus nachtrainiert mit drei Schaltern, die das Spiel
+  von Anfängern nachbilden (Abzüge und Gutschriften je Zug, in Rundenverlusten; `tz/arena.py`). Verschobene Netze
+  waren zwar schwächer, zweifelten aber vor allem leichtsinnig an – so spielt niemand.
+  - **`bluff_cost`** (Vorgabe 0): Abzug je Ansage, mal dem Anteil der angesagten Karten, die die eigene Hand nicht
+    deckt. Macht die Ansagen ehrlich und das Netz zuverlässig schwächer; allein zweifelt es dann aber zu oft an.
+  - **`doubt_cost`** (Vorgabe 0): fester Abzug je Anzweifeln. Allein bringt er die Bluffs zurück, deshalb nur
+    zusammen mit `bluff_cost`.
+  - **`show_bonus`** (Vorgabe 0): Gutschrift für das erste eigene Gebot der Runde, mal dem Anteil der stärksten
+    eigenen Kartengruppe, den es gedeckt zeigt. Anfänger sagen zwei Asse gleich als zwei Asse an.
+
   ```sh
-  python export.py runs/t0/training/net_28670.pt --blend runs/t1/training/net_05087.pt 0.7 \
-                   --temperature 0.5 --out ../core/trombone-net-human.bin
+  python train.py runs/einfach --config runs/liga1/g19/bot/config.json \
+                  --set init_from='"runs/liga1/g19/bot/net_00733.pt"' \
+                  --set bluff_cost=1.5 --set doubt_cost=0.3 --set show_bonus=0.6
   ```
-- **Auf dem Server** liegen beide Netze, die Runde wählt vor dem Start ohne Vorauswahl (`TBOT_STYLES` in `core/TromboneBot.php`):
-  `core/trombone-net-human.bin` („menschlicher“, aus `runs/t1`) und `core/trombone-net.bin` („stark“,
-  aus `runs/t0`).
+
+  Gemessen am Dreiertisch (ein Stellvertreter allein gegen zwei Bots, je 50 000 Runden; Bot-Kennzahlen gegen eine
+  Mischung aus Rechner-Bots):
+
+  | | „mittel“ | „einfach“ |
+  |---|---|---|
+  | falsche Ansagen | 26 % | 12 % |
+  | Mehrling in der ersten Ansage voll angesagt | 40 % | 92 % |
+  | zweifelt an (davon zu Recht) | 22 % (53 %) | 32 % (39 %) |
+  | Stellvertreter verliert das Spiel: Netz „stark“ / Mischung / Stil „standard“ | 34 / 80 / 87 % | 21 / 78 / 92 % |
+
+  Schwächer ist „einfach“ also für alle, die selbst gut zweifeln und bluffen; wer alles glaubt und nie blufft,
+  verliert gegen beide. Höhere Abzüge (`bluff_cost=2`) machen es noch schwächer, das Zweifeln aber aufdringlich.
+- **Auf dem Server** liegen drei Dateien, die Runde wählt vor dem Start ohne Vorauswahl (`TBOT_STYLES` in
+  `core/TromboneBot.php`). „mittel“ und „stark“ kommen aus dem Wechseltraining (nächster Abschnitt):
+
+  ```sh
+  # „einfach“
+  python export.py runs/einfach/net_01221.pt --temperature 0.5 --out ../core/trombone-net-easy.bin
+  # „mittel“
+  python export.py runs/liga1/g19/bot/net_00733.pt --temperature 0.5 --out ../core/trombone-net-medium.bin
+  # „stark“
+  python export.py runs/liga_stark/g26/bot/net_00733.pt --temperature 0.5
+  ```
+
+## Wechseltraining
+
+Ein Angreifer, der nur gegen einen eingefrorenen Bot trainiert (`frozen_opponent`), schlägt ihn am Dreiertisch
+nach 50 Mio. Zügen deutlich (Verhältnis um 0,84 – gegen „stark“ wie gegen „menschlicher“). Wer den Bot so
+schlägt, hinterlässt ein Muster: Gegen „menschlicher“ verliert vor allem der Bot direkt nach ihm.
+`python evaluate.py platz AUSSEN BOT` zeigt das je Platz.
+
+`liga.py` versucht, diese Lücke zu schließen: Die Angreifer kommen als Gegner in den Pool des Nachtrainings
+(`exploiters`, Anteil `p_exploiter`), danach tritt ein frischer Angreifer gegen den neuen Bot an – und so
+weiter. Ob das die Lücke wirklich verkleinert oder nur verschiebt, zeigt die Spalte „Angreifer“ in
+`protokoll.txt` über die Durchgänge. Aufruf und Spalten stehen im Kopf von `liga.py`.
+
+Ergebnis (Dezember 2026; Verhältnis des frischen Angreifers am Dreiertisch, 1 = der Bot ist nicht zu schlagen):
+
+| Lauf | Start | Angreifer am Anfang | nach dem Wechseltraining |
+| --- | --- | --- | --- |
+| `runs/liga1` („mittel“) | Mischung 0,7 aus `runs/t0` und `runs/t1`, mit `catch_bonus=0.7` | 0,80 (Durchgänge 0–5) | 0,86–0,88 (ab Durchgang 16) |
+| `runs/liga_stark` („stark“) | `runs/t0`, mit `catch_bonus=0` | 0,77 | 0,79–0,89 (ab Durchgang 11, im Mittel 0,84); ausgeliefert ist Durchgang 26 mit 0,89 |
+
+Die Lücke schrumpft also, schließt sich aber nicht; das Muster je Platz bleibt. Gegen ihr jeweiliges Startnetz sind
+die Bots dabei gleich stark geblieben. Ein bloßes Nachtraining ohne Angreifer im Pool machte den Bot dagegen
+ausnutzbarer (0,75), ein größeres Netz (512/512 oder drei Schichten) änderte nichts. Die Werte einzelner Durchgänge
+schwanken um einige Hundertstel; für die Auswahl von „stark“ hat ein zweiter Angreifer mit anderem Startwert die
+besten Durchgänge bestätigt (17 und 26: 0,88–0,89; 6: 0,84).
+
+```sh
+python liga.py runs/liga1 --start runs/t0/training/net_28670.pt --blend runs/t1/training/net_05087.pt 0.7 \
+               --compare runs/t0/training/net_28670.pt@T0.5 --set catch_bonus=0.7 \
+               --extra bot:alle --extra runs/t0/training/net_28670.pt@T0.5:alle --rounds 22
+python liga.py runs/liga_stark --start runs/t0/training/net_28670.pt --compare runs/t0/training/net_28670.pt@T0.5 \
+               --set catch_bonus=0.0 --extra bot:alle --extra bot:alle --rounds 30
+```
 
 ## Messgrößen
 

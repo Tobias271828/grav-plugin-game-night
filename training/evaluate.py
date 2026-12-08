@@ -9,6 +9,10 @@
   python evaluate.py league NETZ1 NETZ2 … [--anchor NETZ]            mehrere Netze: alle Stile und jedes gegen jedes
   python evaluate.py seats NETZ [NETZ2 …] [--style wild]             gemischte Tische: Macht der Platz vor dem Bot
                                                                      einen Unterschied? (Rechner-Bots als „Menschen“)
+  python evaluate.py platz AUSSEN BOT [--n 3]                        ein Außenseiter allein unter lauter gleichen
+                                                                     Bots: Verluste und Karten je Platz relativ
+                                                                     zu ihm. AUSSEN und BOT sind je ein Netz oder
+                                                                     ein Rechner-Bot-Stil („mix“ = gemischt)
 
 NETZ ist eine Datei net_xxxxx.pt, wahlweise mit „@ema“ (gemittelte Gewichte) und/oder „@T0.8“ (Temperatur
 beim Spielen), z. B. runs/lauf/net_01500.pt@ema.
@@ -122,20 +126,32 @@ def cmd_seats(args):
     return out
 
 
+def cmd_platz(args):
+    specs = [args.net, args.other]
+    who = [s if s == "mix" or s in bots.STYLES else ev.load_spec(s) for s in specs]
+    cfg = next((w.cfg for w in who if not isinstance(w, str)), dict(DEFAULTS))
+    res = ev.platz(who[0], who[1], cfg, n=args.n, rounds=args.rounds, seed=args.seed)
+    ev.print_platz(f"\nAußenseiter = {specs[0]} unter {args.n - 1} Bots = {specs[1]}", res)
+    return res
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["calc", "duel", "counters", "stats", "bots", "report", "league", "seats"])
+    ap.add_argument("cmd", choices=["calc", "duel", "counters", "stats", "bots", "report", "league", "seats", "platz"])
     ap.add_argument("net", nargs="?")
     ap.add_argument("other", nargs="*")
     ap.add_argument("--anchor", action="append", default=[], help="league: Netz, gegen das alle antreten, ohne selbst gewertet zu werden")
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) // 2), help="league: Prozesse")
     ap.add_argument("--style", help="calc: Stil der Rechner-Bots (Vorgabe standard); seats: alle „Menschen“ in diesem Stil")
+    ap.add_argument("--n", type=int, default=3, help="platz: Personen am Tisch")
     ap.add_argument("--rounds", type=int, default=60000)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--out", help="Ergebnis zusätzlich als JSON speichern")
     args = ap.parse_args()
     if args.cmd != "bots" and not args.net:
         ap.error("NETZ fehlt")
+    if args.cmd == "platz" and len(args.other) != 1:
+        ap.error("platz braucht AUSSEN und BOT")
     if args.cmd not in ("league", "seats"):
         args.other = args.other[0] if args.other else None
     torch.set_num_threads(2)

@@ -20,6 +20,15 @@ DEFAULTS = {
     # nach Verlusten nicht ganz lohnt. Das kostet Stärke gegen starke Gegner, verkleinert aber den Vorteil, den
     # der Platz vor einem Bot bringt (messen mit evaluate.py seats). Erprobt: 1.
     "catch_bonus": 0.0,
+    # Abzug für Gebote, die die eigene Hand nicht deckt: bluff_cost mal dem ungedeckten Anteil der angesagten
+    # Karten (0 = aus). Über 0 sagt das Netz ehrlicher an und ist dadurch leichter zu durchschauen („einfach“).
+    "bluff_cost": 0.0,
+    # Abzug für jedes Anzweifeln (0 = aus). Über 0 zweifelt das Netz seltener an und glaubt mehr („einfach“).
+    "doubt_cost": 0.0,
+    # Gutschrift für das erste eigene Gebot einer Runde: show_bonus mal dem Anteil, den die gedeckten Karten des
+    # Gebots an der stärksten eigenen Kartengruppe haben (zwei Asse auf der Hand: „zwei Asse“ = 1, „ein Ass“ =
+    # 0,5). Über 0 zeigt das Netz früh, was es hat, wie es Anfänger oft tun („einfach“). 0 = aus.
+    "show_bonus": 0.0,
     "gamma_round": 0.97,        # Abzinsung über eine Rundengrenze
     "gae_lambda": 0.95,
     # Gegner-Pool je Platz: lernendes Netz, Netz aus dem Pool (ältere Stände, leicht veränderte Gewichte), Rechner-Bot
@@ -31,6 +40,9 @@ DEFAULTS = {
     "pool_recent": 0.5,         # so oft kommt ein Pool-Netz aus den jüngsten 20 % der Zwischenstände
     "snapshot_every": 10,       # alle so viele Iterationen ein Zwischenstand in den Pool
     "pool_max": 60,             # ältere Zwischenstände werden ausgedünnt
+    # Wechseltraining (liga.py): Angreifer-Netze, die nur darauf trainiert wurden, einen früheren Stand zu schlagen
+    "exploiters": None,         # Liste von Netzen (Pfad, wahlweise mit @T…); None = keine
+    "p_exploiter": 0.5,         # so oft ist ein Pool-Netz einer dieser Angreifer
     "p_calc_table": 0.2,        # Anteil der Spiele als Rechner-Tisch: ein lernender Platz, sonst nur Rechner-Bots
     "calc_table_same": 0.6,     # davon so oft alle Bots im selben Stil (sonst jeder Platz ein eigener)
     "calc_styles": None,        # None = alle Stile aus bots.STYLES

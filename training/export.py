@@ -4,6 +4,7 @@
   python export.py runs/name/net_00500.pt --out datei.bin
   python export.py … --ema --temperature 0.6             gemittelte Gewichte, weniger Zufall beim Spielen
   python export.py A.pt --blend B.pt 0.7                  Mischung: 30 % der Gewichte von A, 70 % von B (siehe README)
+  python export.py N.pt --shift A.pt B.pt 1.5             N plus das 1,5-Fache des Unterschieds B − A (siehe README)
   python export.py … --no-php                             ohne den Abgleich mit PHP (wenn kein php installiert ist)
 
 Geprüft wird: Die Datei lässt sich wieder lesen, numpy rechnet wie PyTorch, und PHP (tests/bot-test.php)
@@ -40,6 +41,9 @@ def main():
     ap.add_argument("--blend", nargs=2, metavar=("NETZ2", "ANTEIL"),
                     help="Gewichte mischen: (1 − ANTEIL) · NETZ + ANTEIL · NETZ2. Nur sinnvoll, wenn NETZ2 ein "
                          "Nachtraining von NETZ ist (oder umgekehrt) – z. B. „stark“ und „menschlicher“")
+    ap.add_argument("--shift", nargs=3, metavar=("VON", "NACH", "FAKTOR"),
+                    help="Gewichte verschieben: NETZ + FAKTOR · (NACH − VON). Überträgt den Unterschied zweier verwandter "
+                         "Netze (z. B. „stark“ → `catch_bonus=1`) auf ein drittes, das von ihnen abstammt")
     args = ap.parse_args()
     assert 0.05 <= args.temperature <= 2, "Temperatur zwischen 0,05 und 2"
 
@@ -56,6 +60,18 @@ def main():
                 a.mul_(1 - share).add_(b, alpha=share)
         blend = {"net": os.path.basename(os.path.dirname(os.path.abspath(args.blend[0]))) + "/" + os.path.basename(args.blend[0]),
                  "share": share, "catch_bonus": other.cfg.get("catch_bonus", 0.0)}
+    shift = None
+    if args.shift:
+        lo, hi, factor = ev.load_net(args.shift[0], ema=args.ema), ev.load_net(args.shift[1], ema=args.ema), float(args.shift[2])
+        assert -3 <= factor <= 3, "Faktor zwischen −3 und 3"
+        for other in (lo, hi):
+            assert (other.cfg["hidden"], other.cfg["cred_mu"], other.cfg["cred_k"]) == (cfg["hidden"], cfg["cred_mu"], cfg["cred_k"]), \
+                "Die Netze passen nicht zusammen (Größe oder Vorwerte der Glaubwürdigkeit)"
+        with torch.no_grad():
+            for a, b0, b1 in zip(net.parameters(), lo.parameters(), hi.parameters()):
+                a.add_(b1 - b0, alpha=factor)
+        name = lambda f: os.path.basename(os.path.dirname(os.path.abspath(f))) + "/" + os.path.basename(f)
+        shift = {"from": name(args.shift[0]), "to": name(args.shift[1]), "factor": factor}
     meta = {
         "name": "TromboneZero", "short": "T0", "exported": datetime.date.today().isoformat(),
         "steps": int(net.steps), "hidden": list(cfg["hidden"]), "feature_version": FEATURE_VERSION,
@@ -65,6 +81,8 @@ def main():
     }
     if blend:
         meta["blend"] = blend
+    if shift:
+        meta["shift"] = shift
     with torch.no_grad():       # Temperatur einrechnen: Logits / T = (W / T) · h + b / T
         net.pi.weight.div_(args.temperature)
         net.pi.bias.div_(args.temperature)

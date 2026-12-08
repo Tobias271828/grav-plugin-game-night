@@ -93,7 +93,8 @@ function instance_config(array $raw, string $dataDir, string $stateDir): array
         'bot_moves_per_minute' => max(0, (int)$c['bot_moves_per_minute']),
         // Nicht einstellbar (nur die Tests setzen hier andere Werte ein): Gewichtsdateien des Trombone-Bots
         // je Spielweise (siehe TBOT_STYLES) und seine Denkpause in Millisekunden [von, bis]
-        'net_files'           => ['human' => __DIR__ . '/trombone-net-human.bin', 'strong' => __DIR__ . '/trombone-net.bin'],
+        'net_files'           => ['easy' => __DIR__ . '/trombone-net-easy.bin', 'medium' => __DIR__ . '/trombone-net-medium.bin',
+                                  'strong' => __DIR__ . '/trombone-net.bin'],
         'bot_delay'           => [2000, 4000],
     ];
 }

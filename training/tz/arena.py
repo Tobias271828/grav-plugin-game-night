@@ -6,6 +6,7 @@ import torch
 from . import bots
 from .features import OFF_OPP, OPP_BLOCK, OPP_CRED
 from .model import sample
+from .actions import ACT_A, ACT_B, ACT_NA, ACT_NB
 from .sim import Sim
 
 LEARNER = 0      # kind 0: lernendes Netz; kind 1..K: Netz aus dem Pool; kind -1: Rechner-Bot
@@ -68,6 +69,10 @@ class Arena:
         ended = np.zeros((T, B), bool)
         over = np.zeros((T, B), bool)
         loser = np.full((T, B), -1, np.int64)
+        cost = np.zeros((T, B), np.float32)
+        bluff = cfg.get("bluff_cost", 0.0)         # .get: Zwischenstände von vor diesen Schaltern
+        doubt = cfg.get("doubt_cost", 0.0)
+        show = cfg.get("show_bonus", 0.0)
         obs_l, mask_l, act_l, logp_l, priv_l, true_l = [], [], [], [], [], []
         extra = collect and net is not None and (net.priv or net.aux is not None)
         # Zähler: Runden/Spiele je n, Verluste der lernenden Plätze, ihr fairer Anteil, Verluste je Bot-Stil
@@ -96,6 +101,18 @@ class Arena:
                 act[rows] = a
                 val[t, rows] = v
                 lrn[t, rows] = True
+                if bluff or show:
+                    b = rows[a > 0]
+                    na, nb, sb = ACT_NA[act[b]], ACT_NB[act[b]], s[b]
+                    have = np.minimum(na, sim.cnt[b, sb, ACT_A[act[b]]]) + sim.jok[b, sb] \
+                        + np.where(nb > 0, np.minimum(nb, sim.cnt[b, sb, ACT_B[act[b]]]), 0)
+                    have = np.minimum(have, na + nb)
+                    cost[t, b] = bluff * (1 - have / (na + nb))
+                    if show:        # erstes eigenes Gebot der Runde: gedeckte Karten, gemessen am stärksten Rang
+                        best = sim.cnt[b, sb].max(1) + sim.jok[b, sb]
+                        cost[t, b] -= show * (sim.bidn[b, sb] == 0) * np.minimum(1, have / best)
+                if doubt:
+                    cost[t, rows[a == 0]] = doubt
                 if collect:
                     obs_l.append(x[rows]); mask_l.append(mask[rows]); act_l.append(a); logp_l.append(lp)
                 np.add.at(st["decisions"], sim.n[rows], 1)
@@ -127,7 +144,7 @@ class Arena:
                 self._assign(done)
         if not collect:
             return None, st
-        adv, valid = self._gae(val, lrn, actor, ended, over, loser)
+        adv, valid = self._gae(val, lrn, actor, ended, over, loser, cost)
         sel = valid[lrn]
         batch = {
             "obs": np.concatenate(obs_l)[sel], "mask": np.concatenate(mask_l)[sel],
@@ -147,11 +164,13 @@ class Arena:
         k[empty] = -2
         self.kind[idx] = k
 
-    def _gae(self, val, lrn, actor, ended, over, loser):
+    def _gae(self, val, lrn, actor, ended, over, loser, cost=None):
         """Vorteile je (Spiel, Slot) rückwärts über den Rollout.
 
         Belohnung: -1 für die Person, die eine Runde verliert, zusätzlich -game_penalty beim Spielverlust;
-        mit catch_bonus außerdem +catch_bonus für die Person, die zu Recht angezweifelt hat.
+        mit catch_bonus außerdem +catch_bonus für die Person, die zu Recht angezweifelt hat. cost [T, B]: Abzug
+        für den Zug selbst (bluff_cost: Anteil des Gebots, den die eigene Hand nicht deckt; doubt_cost: jedes
+        Anzweifeln; show_bonus: Gutschrift für ein erstes Gebot, das die eigene Hand zeigt).
         Innerhalb einer Runde wird nicht abgezinst, über eine Rundengrenze mit gamma_round.
         Züge ohne Fortsetzung im Rollout (valid = False) dienen nur als Stütze und werden nicht gelernt.
         """
@@ -185,6 +204,8 @@ class Arena:
             v = val[t][r]
             boot = np.where(has[r, s], nv[r, s], v)
             delta = acc[r, s] + disc[r, s] * boot - v
+            if cost is not None:
+                delta = delta - cost[t][r]
             a = delta + disc[r, s] * lam * nadv[r, s]
             adv[t, r] = a
             valid[t, r] = has[r, s]

@@ -383,7 +383,7 @@ foreach (array_keys($seen) as $j) {
     $idx = $d['op'] === 'challenge' ? 0 : GameNight\tbot_bid_index($d['bid']);
     check($mask[$idx] === true && ($idx === 0 || $idx > 40), 'gewürfelter Zug ist erlaubt', $d);
 }
-echo '  ' . sprintf('%.2f', $ms) . " ms pro Entscheidung (ohne Laden der Datei)\n";
+echo '  ' . sprintf('%.2f', $ms) . " ms pro Entscheidung (Datei schon gelesen; entpackt wird je Zug nur das Nötige)\n";
 check($ms < 200, 'Entscheidung grob im Zeitbudget (Ziel 20 ms)', $ms);
 unset($s);
 

@@ -72,9 +72,9 @@ $instances += [
     'botmine'   => ['max_bots_per_client' => 2] + $free + ['net_file' => "$tmp/net.bin"],
     'botbudget' => ['bot_moves_per_minute' => 4] + $free + ['net_file' => "$tmp/net.bin", 'bot_delay' => [0, 0]],   // pro IP: 1 Zug
     'botnan'    => $free + ['net_file' => "$tmp/net-nan.bin", 'bot_delay' => [0, 0]],          // Gewichte sind NaN
-    // Spielweisen mit erkennbar verschiedenen Netzen: „human“ zweifelt immer an (NaN → Ersatzzug), „strong“ nie
-    'styles'    => $free + ['net_files' => ['human' => "$tmp/net-nan.bin", 'strong' => "$tmp/net-bid.bin"], 'bot_delay' => [0, 0]],
-    'onestyle'  => $free + ['net_files' => ['human' => "$tmp/fehlt.bin", 'strong' => "$tmp/net-bid.bin"], 'bot_delay' => [0, 0]],
+    // Spielweisen mit erkennbar verschiedenen Netzen: „medium“ zweifelt immer an (NaN → Ersatzzug), „easy“ und „strong“ nie
+    'styles'    => $free + ['net_files' => ['easy' => "$tmp/net-bid.bin", 'medium' => "$tmp/net-nan.bin", 'strong' => "$tmp/net-bid.bin"], 'bot_delay' => [0, 0]],
+    'onestyle'  => $free + ['net_files' => ['easy' => "$tmp/fehlt.bin", 'medium' => "$tmp/fehlt.bin", 'strong' => "$tmp/net-bid.bin"], 'bot_delay' => [0, 0]],
 ];
 
 /**
@@ -1172,8 +1172,8 @@ $answer = function (string $inst, string $id, string $token): string {
 
 $bs = bot_table('styles', [$h[0]], 1);
 [, $json] = bapi('styles', ['action' => 'get', 'room' => $bs, 'token' => $h[0]]);
-check(($json['room']['botStyles'] ?? null) === ['human', 'strong'] && array_key_exists('botStyle', $json['room']) && $json['room']['botStyle'] === null,
-    'Tisch meldet beide Spielweisen, keine ist vorausgewählt', [$json['room']['botStyles'] ?? null, $json['room']['botStyle'] ?? null]);
+check(($json['room']['botStyles'] ?? null) === ['easy', 'medium', 'strong'] && array_key_exists('botStyle', $json['room']) && $json['room']['botStyle'] === null,
+    'Tisch meldet die drei Spielweisen, keine ist vorausgewählt', [$json['room']['botStyles'] ?? null, $json['room']['botStyle'] ?? null]);
 [$code, $st] = bot_start('styles', $bs, $h[0], 2);
 check($code === 400 && str_contains($st['error'] ?? '', 'Bots spielen'), 'Start mit Bots ohne gewählte Spielweise wird abgelehnt', $st);
 [$code] = $style('styles', $bs, $h[1], 'strong');
@@ -1182,9 +1182,13 @@ foreach (['stark', '', null, ['strong'], 0] as $bad) {
     [$code] = $style('styles', $bs, $h[0], $bad);
     check($code === 400, 'unbekannte Spielweise wird abgelehnt: ' . json_encode($bad), $code);
 }
-[$code, $room] = $style('styles', $bs, $h[0], 'human');
-check($code === 200 && $room['botStyle'] === 'human', 'Spielweise „human“ gewählt', $room);
-check(($a = $answer('styles', $bs, $h[0])) === 'challenge', '… dann spielt der Bot mit dem Netz für „human“', $a);
+[$code, $room] = $style('styles', $bs, $h[0], 'medium');
+check($code === 200 && $room['botStyle'] === 'medium', 'Spielweise „medium“ gewählt', $room);
+check(($a = $answer('styles', $bs, $h[0])) === 'challenge', '… dann spielt der Bot mit dem Netz für „medium“', $a);
+bapi('styles', ['action' => 'game', 'room' => $bs, 'op' => 'lobby', 'token' => $h[0]]);
+[$code, $room] = $style('styles', $bs, $h[0], 'easy');
+check($code === 200 && $room['botStyle'] === 'easy', 'Spielweise „easy“ gewählt', $room);
+check(($a = $answer('styles', $bs, $h[0])) === 'bid', '… dann spielt der Bot mit dem Netz für „easy“', $a);
 [$code] = $style('styles', $bs, $h[0], 'strong');
 check($code === 400, 'im laufenden Spiel lässt sich die Spielweise nicht ändern', $code);
 bapi('styles', ['action' => 'game', 'room' => $bs, 'op' => 'lobby', 'token' => $h[0]]);
@@ -1200,9 +1204,11 @@ check($code === 400, '… und der Start ohne neue Wahl wird abgelehnt', $st);
 $bo = bot_table('onestyle', [$h[0]], 1);
 [, $json] = bapi('onestyle', ['action' => 'get', 'room' => $bo, 'token' => $h[0]]);
 check(($json['room']['botStyles'] ?? null) === ['strong'] && ($json['room']['botStyle'] ?? null) === 'strong' && ($json['room']['maxBots'] ?? 0) === 7,
-    'nur eine Gewichtsdatei: eine Spielweise, Bots gibt es trotzdem', $json['room']);
-[$code] = $style('onestyle', $bo, $h[0], 'human');
-check($code === 400, '… die fehlende lässt sich nicht wählen', $code);
+    'nur die Datei für „strong“: eine Spielweise, Bots gibt es trotzdem', $json['room']);
+foreach (['medium', 'easy'] as $missing) {
+    [$code] = $style('onestyle', $bo, $h[0], $missing);
+    check($code === 400, "… „{$missing}“ lässt sich nicht wählen", $code);
+}
 check(($a = $answer('onestyle', $bo, $h[0])) === 'bid', '… und der Bot spielt mit der vorhandenen Datei', $a);
 // Ohne Bots braucht der Start keine Wahl; kommt im Spiel ein Bot dazu, meldet der Tisch, wie er spielt
 $bn = bot_table('styles', [$h[0], $h[1]], 0);
@@ -1223,7 +1229,7 @@ check($code === 200 && ($room['state']['proposal']['style'] ?? null) === 'strong
     '… mit Spielweise angenommen; sie gilt erst nach der Abstimmung', $room['state']['proposal'] ?? $room);
 [, $json] = bapi('styles', ['action' => 'game', 'room' => $bn, 'op' => 'vote', 'yes' => true, 'token' => $h[1]]);
 check(($json['room']['botStyle'] ?? null) === 'strong' && count($json['room']['state']['players']) === 3, 'alle stimmen zu: Der Bot spielt mit, die Spielweise gilt', $json['room']['botStyle'] ?? null);
-[$code, $room] = $propose(3, ['style' => 'human']);
+[$code, $room] = $propose(3, ['style' => 'medium']);
 check($code === 200 && !isset($room['state']['proposal']['style']), 'ein weiterer Bot braucht keine Wahl (eine mitgeschickte zählt nicht)', $room['state']['proposal'] ?? $room);
 [, $json] = bapi('styles', ['action' => 'game', 'room' => $bn, 'op' => 'vote', 'yes' => true, 'token' => $h[1]]);
 check(($json['room']['botStyle'] ?? null) === 'strong' && count($json['room']['state']['players']) === 4, '… und übernimmt die Spielweise der anderen', $json['room']['botStyle'] ?? null);
@@ -1367,26 +1373,32 @@ check(in_array('zahlenkampf', GameNight\instance_config([], "$dir/x", $dir)['gam
 // Trombone-Bots: Einstellungen; Gewichtsdatei und Denkpause sind nicht einstellbar
 $cb = GameNight\instance_config([], "$dir/x", $dir);
 check($cb['bots'] === true && $cb['max_bots'] === 7 && $cb['bot_delay'] === [2000, 4000]
-    && $cb['net_files'] === ['human' => dirname(__DIR__) . '/core/trombone-net-human.bin', 'strong' => dirname(__DIR__) . '/core/trombone-net.bin']
+    && $cb['net_files'] === ['easy' => dirname(__DIR__) . '/core/trombone-net-easy.bin', 'medium' => dirname(__DIR__) . '/core/trombone-net-medium.bin',
+                             'strong' => dirname(__DIR__) . '/core/trombone-net.bin']
     && array_keys($cb['net_files']) === GameNight\TBOT_STYLES,
     'Bots: Voreinstellungen', [$cb['bots'], $cb['max_bots'], $cb['bot_delay'], $cb['net_files']]);
-$cb = GameNight\instance_config(['bots' => 0, 'max_bots' => 99, 'net_file' => '/etc/passwd', 'net_files' => ['human' => '/etc/passwd'], 'bot_delay' => [0, 0]], "$dir/x", $dir);
-check($cb['bots'] === false && $cb['max_bots'] === 7 && $cb['bot_delay'] === [2000, 4000] && !isset($cb['net_file']) && str_ends_with($cb['net_files']['human'], '/core/trombone-net-human.bin'),
+$cb = GameNight\instance_config(['bots' => 0, 'max_bots' => 99, 'net_file' => '/etc/passwd', 'net_files' => ['medium' => '/etc/passwd'], 'bot_delay' => [0, 0]], "$dir/x", $dir);
+check($cb['bots'] === false && $cb['max_bots'] === 7 && $cb['bot_delay'] === [2000, 4000] && !isset($cb['net_file']) && str_ends_with($cb['net_files']['medium'], '/core/trombone-net-medium.bin'),
     'Bots: höchstens 7 pro Tisch; net_files und bot_delay kommen nie aus den Einstellungen', $cb);
 check(GameNight\instance_config(['max_bots' => -3], "$dir/x", $dir)['max_bots'] === 0, 'Bots: negative Obergrenze → 0');
-GameNight\cfg(['net_files' => ['human' => "$tmp/net.bin", 'strong' => "$tmp/net-bid.bin"]] + GameNight\instance_config([], "$dir/tables", $dir));
+GameNight\cfg(['net_files' => ['medium' => "$tmp/net.bin", 'strong' => "$tmp/net-bid.bin"]] + GameNight\instance_config([], "$dir/tables", $dir));
 check(GameNight\tbot_offered() === 7, 'mit Gewichtsdatei: 7 Bots pro Tisch');
 check(GameNight\tbot_net_file([]) === "$tmp/net.bin" && GameNight\tbot_net_file(['botStyle' => 'strong']) === "$tmp/net-bid.bin"
     && GameNight\tbot_net_file(['botStyle' => 'x']) === "$tmp/net.bin", 'Gewichtsdatei folgt der Spielweise; ohne Wahl die erste');
 check(GameNight\tbot_chosen([]) === null && GameNight\tbot_chosen(['botStyle' => 'x']) === null && GameNight\tbot_chosen(['botStyle' => 'strong']) === 'strong',
     'zwei Spielweisen: ohne gültige Wahl ist nichts gewählt');
-GameNight\cfg(['net_files' => ['human' => "$tmp/net-bad.bin", 'strong' => "$tmp/net-bid.bin"]] + GameNight\cfg());
-check(GameNight\tbot_styles() === ['strong'] && GameNight\tbot_net_file(['botStyle' => 'human']) === "$tmp/net-bid.bin" && GameNight\tbot_offered() === 7,
+GameNight\cfg(['net_files' => ['easy' => "$tmp/net-nan.bin", 'medium' => "$tmp/net.bin", 'strong' => "$tmp/net-bid.bin"]] + GameNight\cfg());
+check(GameNight\tbot_styles() === GameNight\TBOT_STYLES && GameNight\tbot_net_file(['botStyle' => 'easy']) === "$tmp/net-nan.bin"
+    && GameNight\tbot_net_file(['botStyle' => 'medium']) === "$tmp/net.bin" && GameNight\tbot_net_file(['botStyle' => 'strong']) === "$tmp/net-bid.bin",
+    'drei Spielweisen: jede zieht aus ihrer eigenen Datei');
+GameNight\cfg(['net_files' => ['easy' => "$tmp/fehlt.bin", 'medium' => "$tmp/net-bad.bin", 'strong' => "$tmp/net-bid.bin"]] + GameNight\cfg());
+check(GameNight\tbot_styles() === ['strong'] && GameNight\tbot_net_file(['botStyle' => 'medium']) === "$tmp/net-bid.bin"
+    && GameNight\tbot_net_file(['botStyle' => 'easy']) === "$tmp/net-bid.bin" && GameNight\tbot_offered() === 7,
     'gewählte Spielweise ohne passende Datei: Die Bots spielen mit der vorhandenen');
 check(GameNight\tbot_chosen([]) === 'strong', 'nur eine Spielweise: Sie gilt ohne Wahl');
 GameNight\cfg(['max_bots' => 0] + GameNight\cfg());
 check(GameNight\tbot_offered() === 0, 'max_bots 0: keine Bots');
-GameNight\cfg(['max_bots' => 7, 'net_files' => ['human' => "$tmp/net-bad.bin", 'strong' => "$tmp/fehlt.bin"]] + GameNight\cfg());
+GameNight\cfg(['max_bots' => 7, 'net_files' => ['easy' => "$tmp/net-bad.bin", 'medium' => "$tmp/net-bad.bin", 'strong' => "$tmp/fehlt.bin"]] + GameNight\cfg());
 check(GameNight\tbot_net_file([]) === null, 'keine passende Gewichtsdatei: keine Datei');
 check(GameNight\tbot_offered() === 0, 'unpassende Gewichtsdatei: keine Bots');
 check(count(GameNight\TBOT_EMOJIS) >= 16 && count(array_unique(array_map('GameNight\\name_key', GameNight\TBOT_EMOJIS))) === count(GameNight\TBOT_EMOJIS)
